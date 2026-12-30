@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Duality RF • V2.1 assembly</title>
+<style>
+:root{--accent:#c396ff}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;background:#111117;color:#f3f0fa;font:15px system-ui;display:flex;flex-direction:column;overflow:hidden}
+header,footer,.row{display:flex;align-items:center;gap:14px}
+header{height:60px;background:#24242e;border-bottom:1px solid #545464;padding:0 24px}
+h1{font-size:21px;font-weight:900;margin:0;color:var(--accent);letter-spacing:1px}
+.mono,small,output{font:12px monospace;color:#b6b4c3;letter-spacing:1px}
+#height{margin-left:auto;color:#75dec4}
+main{flex:1;display:grid;grid-template-columns: minmax(0,1fr) 285px;min-height:0}
+section{position:relative;min-height:0;min-width:0;background:radial-gradient(ellipse at 42% 42%,#434057,#15151e 90%);overflow:hidden}
+canvas{touch-action:none;width:100%;height:100%;display:block;cursor:grab}
+canvas:active{cursor:grabbing}
+#stamp{position:absolute;left:18px;top:15px;color:#d3cfe0;pointer-events:none}
+#alert{position:absolute;left:10%;top:40%;max-width:80%;color:var(--accent)}
+aside{padding:24px 18px;overflow:auto;display:flex;flex-direction:column;gap:8px;border-left:1px solid #434351}
+button{color:inherit;background:#30303d;font:inherit;font-weight:600;cursor:pointer;border:1px solid #494957;border-radius:3px;padding:10px 12px;text-align:left}
+button:disabled{opacity:.5;cursor:default}
+button:hover{border-color:var(--accent)}
+button[aria-pressed=true]{color:#111117;background:var(--accent);border-color:var(--accent)}
+#parts{display:grid;gap:5px}
+#parts button{font-size:14px}
+small{display:block;color:#b6b4c3;margin:12px 0 5px}
+small:first-child{margin-top:0}
+.row{gap:5px}
+.row button{flex:1;text-align:center;padding:10px 6px}
+footer{padding:15px 25px;border-top:1px solid #494957;background:#24242e}
+input{accent-color:var(--accent);flex:1;min-width:60px;cursor:pointer}
+output{color:var(--accent);min-width:40px}
+footer button{padding:8px 10px;font-size:13px}
+b{font-size:13px;color:#c7c3d6;line-height:1.55;font-weight:400}
+@media(max-width:720px),(max-height:520px){
+header{padding:0 12px;height:40px;gap:6px}h1{font-size:16px}.mono,small,output{font-size:10px}
+main{display:flex;flex-direction:column-reverse}section{flex:1}aside{padding:6px;gap:4px;flex-shrink:0;max-height:38vh}
+#parts{display:flex;overflow:auto;flex-shrink:0}button,#parts button,.row button{white-space:nowrap;font-size:12px;padding:6px 9px}
+small,b{display:none}footer{padding:8px;gap:5px}footer button{font-size:11px;padding:7px}
+#stamp{top:8px;left:8px}}
+</style>
+<header><h1>DUALITY RF</h1><span class="mono">V2.1</span><span id="height" class="mono"></span></header>
+<main><section><canvas aria-label="Rotatable assembly"></canvas><div class="mono" id="stamp"></div><div id="alert">Loading assembly…</div></section>
+<aside>
+<small>POWER BANK</small>
+<div class="row"><button id="pocket">Pocket</button><button id="stack">Stacked</button></div>
+<small>INSPECT</small><div id="parts"></div>
+<small>VIEW</small>
+<div class="row"><button id="minus" aria-label="Zoom out">−</button><button id="reset">Reset</button><button id="plus" aria-label="Zoom in">+</button></div>
+<b>Drag to rotate. Shift-drag to pan. Scroll to zoom. Select a layer and slide to lift the board. Heights refer to the frame.</b>
+</aside></main>
+<footer><button id="joined">Assembled</button><input id="spread" aria-label="Layer separation" type="range" min="0" max="100" value="100"><output id="amount"></output><button id="apart">Exploded</button></footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const items=__ITEMS__,lift=__EXPLODE__;
+const layers=[
+ ["All layers",Object.keys(lift)],["01   HackRF base",["Base","HackRF"]],
+ ["02   Compute deck",["Deck","Power","Pi","RTL"]],["03   Display and guard",["LCD","Guard"]],
+ ["04   Battery cradle",["Battery","Cradle"]],["HackRF One",["HackRF"]],
+ ["RTL-SDR Blog V3",["RTL"]],["Printed parts",["Cradle","Base","Deck","Guard"]],
+ ["DS stylus",["Deck","Pi","Power","RTL","Pen"]]
+];
+const stylusView=()=>layers[layer][1].includes("Pen");
+const canvas=document.querySelector("canvas");
+let full=true,layer=0,yaw=.56,pitch=.43,zoom=1,draw=()=>{},pointer=null,pan=[0,0];
+const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
+function update(){
+ $('height').textContent=full?'STACKED   /   82 MM':'POCKET   /   50.4 MM';
+ $('stack').setAttribute('aria-pressed',full);
+ $('pocket').setAttribute('aria-pressed',!full);
+ [...$('parts').children].forEach((el,i)=>el.setAttribute('aria-pressed',i===layer));
+ $('stamp').textContent=layers[layer][0].toUpperCase();
+ $('joined').textContent=stylusView()?'Stowed':'Assembled';
+ $('apart').textContent=stylusView()?'Withdrawn':'Exploded';
+ $('spread').setAttribute('aria-label',stylusView()?'Stylus travel':'Layer separation');
+ const single=layer===5||layer===6;
+ for(const id of ['joined','spread','apart'])$(id).disabled=single;
+ $('amount').textContent=single?'—':$('spread').value+'%';
+ draw();
+}
+function reset(){
+ pan=[0,0];yaw=.56;pitch=layer===6 ? .18 : layer===0||layer===7 ? .43 : .56;zoom=1;
+ if(layer===6)yaw=1.18;
+ if(stylusView())yaw=-.75;
+ update();
+}
+layers.forEach(([title],i)=>{
+ const btn=document.createElement('button');btn.textContent=title;
+ btn.onclick=()=>{layer=i;if(i===4)full=true;reset()};$('parts').append(btn);
+});
+$('pocket').onclick=()=>{full=false;layer=0;reset()};
+$('stack').onclick=()=>{full=true;layer=0;reset()};
+$('reset').onclick=reset;
+function magnify(k){zoom=clamp(zoom*k,.55,6);draw()}
+$('plus').onclick=()=>magnify(1.2);$('minus').onclick=()=>magnify(1/1.2);
+$('spread').oninput=update;
+$('apart').onclick=()=>{$('spread').value=100;update()};
+$('joined').onclick=()=>{$('spread').value=0;update()};
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pointer=[e.clientX,e.clientY]};
+canvas.onlostpointercapture=()=>{pointer=null};
+canvas.onpointermove=e=>{
+ if(!pointer)return;
+ if(e.shiftKey){
+  pan[0]+=2*(e.clientX-pointer[0])/canvas.clientWidth;pan[1]-=2*(e.clientY-pointer[1])/canvas.clientHeight;
+ }else{
+  yaw+=(e.clientX-pointer[0])*.009;pitch=clamp(pitch-(e.clientY-pointer[1])*.009,-1.56,1.56);
+ }
+ pointer=[e.clientX,e.clientY];draw()
+};
+canvas.onwheel=e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.0012))};
+async function start(){
+ const gl=canvas.getContext('webgl',{antialias:true,alpha:true});
+ if(!gl||!window.DecompressionStream)throw Error('Use a modern browser with WebGL enabled or open the Guide.jpg image.');
+ const program=gl.createProgram();
+ function shader(type,src){
+  const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+  gl.attachShader(program,s);
+ }
+ shader(gl.VERTEX_SHADER,`
+ attribute vec3 pos,norm;
+ uniform vec4 rot;
+ uniform vec3 center;
+ uniform vec3 shift;
+ uniform vec2 scale,pan;
+ varying vec3 normal;
+ varying vec2 uv;
+ vec3 turn(vec3 v){
+  float x=rot.x*v.x-rot.y*v.y,y=rot.y*v.x+rot.x*v.y;
+  return vec3(x,rot.w*y+rot.z*v.z,rot.z*y-rot.w*v.z);
+ }
+ void main(){
+  vec3 p=pos*.01;
+  vec3 view=turn(p+shift-center);
+  gl_Position=vec4(view.xy*scale+pan,view.z*.002,1.);
+  normal=turn(norm);
+  uv=(p.xy-vec2(8.,23.))/vec2(49.2,73.8)+.5;
+ }`);
+ shader(gl.FRAGMENT_SHADER,`
+ precision mediump float;
+ varying vec3 normal;
+ varying vec2 uv;
+ uniform vec3 color;
+ uniform sampler2D screen;
+ uniform bool lcd;
+ void main(){
+  vec3 n=normalize(normal);
+  float d=max(dot(n,normalize(vec3(-.4,.74,-.62))),0.);
+  float rim=max(dot(n,normalize(vec3(.8,.33,.32))),0.);
+  vec3 c=color*(.52+.62*d+.43*rim)+.13*pow(d,20.);
+  if(lcd && n.z<0. && min(uv.x,uv.y)>=0. && max(uv.x,uv.y)<=1.) c=texture2D(screen,vec2(uv.x,1.-uv.y)).rgb;
+  gl_FragColor=vec4(c,1.);
+ }`);
+ gl.linkProgram(program);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+ gl.useProgram(program);
+ const loc=Object.fromEntries(['rot','scale','pan','center','shift','color','lcd'].map(n=>[n,gl.getUniformLocation(program,n)]));
+ const stream=new Blob([Uint8Array.from(atob('__MESH__'),v=>v.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'));
+ const mesh=await new Response(stream).arrayBuffer();
+ gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.STATIC_DRAW);
+ for(let [name,off] of [['pos',0],['norm',6]]){
+   const ix=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(ix);gl.vertexAttribPointer(ix,3,gl.SHORT,off!==0,12,off);
+ }
+ let image=new Image();image.src='data:image/png;base64,__SCREEN__';await image.decode();
+ gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+ for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+ gl.enable(gl.DEPTH_TEST);
+ draw=()=>{
+   const dpr=Math.min(devicePixelRatio,2);
+   const w=Math.round(canvas.clientWidth*dpr),h=Math.round(canvas.clientHeight*dpr);
+   if(w<1||h<1)return;
+   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+   gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+   const spread=Number($('spread').value)/100;
+   const set=items.filter(([key,name])=>layers[layer][1].includes(key)&&(full||!['Cradle','Battery'].includes(key))&&!(layer===5&&name==='Board screws')&&!(layer===7&&!/^0[1-4]_/.test(name)));
+   // In the full view each board travels with its plate. Isolated layers let
+   // the user lift the board away from the risers or the bank out of its tray.
+   const individual={1:{HackRF:68},2:{Pi:85,RTL:85,Power:85},3:{Guard:87},4:{Battery:76}};
+   const dz=k=>stylusView()?0:(individual[layer]?(individual[layer][k]||0):lift[k])*spread;
+   const bounds=[Math.min,Math.max].map((fn,i)=>[0,1,2].map(j=>fn(...set.map(row=>row[5+i][j]+(j===2?dz(row[0]):0)))));
+   // Keep the camera still while the pen slides through the right-hand port.
+   const travel=79;
+   if(stylusView())bounds[1][0]+=travel;
+   const size=bounds[1].map((v,j)=>v-bounds[0][j]);
+   const radius=Math.hypot(size[0],size[1]);
+   const ratio=1.75*zoom*Math.min(w/radius,h/(radius*Math.abs(Math.sin(pitch))+size[2]*Math.cos(pitch)+2));
+   gl.uniform3fv(loc.center,bounds[0].map((v,j)=>v+size[j]*.5));
+   gl.uniform4f(loc.rot,Math.cos(yaw),Math.sin(yaw),Math.cos(pitch),Math.sin(pitch));
+   gl.uniform2f(loc.scale,ratio/w,ratio/h);gl.uniform2fv(loc.pan,pan);
+   for(const [key,name,color,first,count] of set){
+     gl.uniform3fv(loc.color,color.slice(1).match(/../g).map(s=>parseInt(s,16)/255));
+     gl.uniform1i(loc.lcd,name==='Touch glass');
+     gl.uniform3f(loc.shift,key==='Pen'?travel*spread:0,0,dz(key));
+     gl.drawArrays(gl.TRIANGLES,first,count);
+   }
+ };
+ new ResizeObserver(draw).observe(canvas);
+ $('alert').textContent='';update();document.body.dataset.ready='true';
+}
+update();start().catch(e=>{$('alert').textContent=e.message});
+</script></html>
