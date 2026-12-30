@@ -1,0 +1,27 @@
+[Unit]
+Description=DualityRF touchscreen
+After=local-fs.target systemd-udev-trigger.service dualityrf-grow.service
+Wants=dualityrf-grow.service
+Conflicts=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+User=duality
+WorkingDirectory=/home/duality
+RuntimeDirectory=dualityrf
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/dualityrf
+Environment=QT_QPA_FB_HIDECURSOR=1
+EnvironmentFile=-/boot/firmware/dualityrf.env
+StandardInput=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+ExecStart=/usr/local/bin/dualityrf-kiosk
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

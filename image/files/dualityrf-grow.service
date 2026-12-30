@@ -1,0 +1,10 @@
+[Unit]
+Description=Expand the DualityRF SD root filesystem once
+After=local-fs.target
+ConditionPathExists=!/var/lib/dualityrf/grown
+
+[Service]
+Type=oneshot
+StateDirectory=dualityrf
+ExecStart=/usr/local/sbin/dualityrf-grow
+RemainAfterExit=yes

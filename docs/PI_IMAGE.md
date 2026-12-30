@@ -1,0 +1,93 @@
+# DualityRF on a Raspberry Pi 5
+
+The SD image boots straight into the 320 × 480 portrait UI. The intended hardware is a
+Pi 5, [Waveshare 3.5-inch RPi LCD (B)](https://www.electrokit.com/3.5ips-480x320px-hat-med-touch)
+with the V2 controller, HackRF One and RTL-SDR Blog V3. You can boot without the radios attached.
+
+## Download and flash
+
+1. Sign in to GitHub and open [Raspberry Pi 5 image](https://github.com/Forsrobin/DualityRF/actions/workflows/pi-image.yml).
+   Choose a successful run for the commit you want. Download the `.img.xz` from its summary.
+   The summary also gives the SHA-256. On Linux, compare it with `sha256sum dualityrf-*.img.xz`.
+2. **Back up your sessions and settings. Writing a new image erases the entire card.**
+   Keep your working card intact for the first hardware test if you have a spare.
+3. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/) select the Pi 5,
+   **Use custom**, the downloaded `.img.xz` and the target microSD card.
+   Skip OS customisation and let Imager verify the write.
+4. Fit the HAT with the power disconnected. Insert the card and power on.
+   The first boot expands the ext4 partition to fill the card before starting the UI.
+   Check the display orientation and tap buttons near all four corners. Open Devices
+   to check that the connected radios appear.
+
+The console runs as `duality`. Its sessions live in
+`/home/duality/.local/share/duality-rf/Sessions/` on the second partition.
+Use a Linux machine to copy them off the card before reflashing.
+The image includes wired DHCP and clock synchronisation. The UI starts offline.
+There is no desktop, interactive login password, SSH server or preconfigured Wi-Fi.
+Exiting the app restarts it after three seconds.
+
+## Build locally
+
+From a Git checkout on Linux, use Docker Engine with BuildKit, Bash, Git, GNU coreutils
+and xz. Allow several GB of free Docker storage and internet access to download the
+build tools, Debian and Raspberry Pi packages and Waveshare overlay. Native ARM64 is
+fastest. On x86-64, Docker and the container's chroot both need an ARM64 binfmt
+handler with a static QEMU interpreter registered with the `F` flag. On Debian,
+install `qemu-user-static` or `qemu-user` and `qemu-user-binfmt` as appropriate
+for your distribution. Confirm emulation before building on x86-64.
+
+```sh
+docker run --rm --platform linux/arm64 debian:trixie-slim uname -m
+# Expected output is aarch64
+./scripts/build-pi-image.sh
+(cd dist/pi && sha256sum --check *.img.xz.sha256)
+```
+
+Set `JOBS=2` before the build command to limit compiler parallelism on a small host.
+The result is `dist/pi/dualityrf-pi5-arm64-<commit>.img.xz` with a SHA-256 sidecar.
+A local build with changed inputs adds `-dirty`. The builder runs in an ephemeral
+container with `SYS_ADMIN` for the package bootstrap's mount namespace. Only build
+trusted source. The build script passes no host drives or Docker socket to this
+container and writes only the compressed image and checksum to the output directory.
+
+## Display and touch
+
+The default uses the [Waveshare LCD (B) V2 overlay](https://www.waveshare.com/wiki/3.5inch_RPi_LCD_%28B%29)
+with `rotate=0`. The service looks for a writable 320 × 480 framebuffer, regardless of
+its device number. Qt draws directly to it with `linuxfb`. A missing panel or a
+different resolution causes the service to retry.
+
+If the HAT faces the other way in the enclosure, power down and open the FAT boot
+partition on another machine. In `config.txt`, change the overlay to
+`dtoverlay=waveshare35b-v2,rotate=180`. For the corresponding 180° touch correction,
+set the following line in `dualityrf.env` on that same partition and reboot.
+
+```ini
+QT_QPA_LIBINPUT_TOUCH_MATRIX="-1.127 0 1.083 0 -1.168 1.084"
+```
+
+The [Qt touch matrix](https://doc.qt.io/qt-6.8/inputs-linux-device.html) is a starting
+calibration derived from the vendor's resistive touch range. Check it on your panel.
+If the display stays blank, check the board revision and HAT seating first.
+Other 3.5-inch Waveshare models can use different controllers.
+
+## Build details
+
+- [The workflow](../.github/workflows/pi-image.yml) runs on an ARM64 runner on every
+  push to `main` and supports **Run workflow**. Downloads expire after 14 days.
+  The commit identifies the source. These builds leave releases, tags and the app
+  version alone. The package repositories can change between builds.
+- [The Dockerfile](../image/Dockerfile) compiles the release executable in Debian
+  Trixie ARM64 and pins [rpi-image-gen](https://github.com/raspberrypi/rpi-image-gen)
+  and the overlay checksum. The image combines a minimal Debian ARM64 root filesystem
+  with Raspberry Pi firmware, kernel and packages. Build tools and the source tree
+  stay in the builder.
+- [The configuration](../image/config/pi5.yaml) selects Pi 5 and the disk layout.
+  [The app layer](../image/layer/dualityrf.yaml) selects runtime packages.
+  [The install hook](../image/install.sh) installs the kiosk, one-time SD expansion,
+  hardware access rules and boot configuration, then checks the ARM64 dependencies.
+- [Verification](../image/verify.sh) compares each partition in the finished disk
+  against its source filesystem, checks Pi boot files and partition identifiers,
+  runs a read-only filesystem check and confirms the enabled service and app binary.
+  The host checks the compressed stream before publishing it. Physical display,
+  touch and USB operation still need a boot test on the device.

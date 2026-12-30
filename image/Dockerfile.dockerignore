@@ -1,0 +1,11 @@
+**
+!CMakeLists.txt
+!src/
+!src/**
+!assets/
+!assets/arrow-*.png
+!assets/fonts/
+!assets/fonts/Noto/
+!assets/fonts/Noto/**
+!image/
+!image/**

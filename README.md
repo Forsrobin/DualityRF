@@ -9,6 +9,18 @@ SoapySDR-compatible device (RTL-SDR, HackRF, ADALM-PLUTO, LimeSDR, BladeRF,
 
 [Boot video](docs/preview/boot.mp4) · [All 12 screens](docs/preview/programs.png) · [Modular V2.1 frame](cad/README.md)
 
+## Raspberry Pi 5 SD image
+
+Open the latest successful [Raspberry Pi 5 image build](https://github.com/Forsrobin/DualityRF/actions/workflows/pi-image.yml)
+while signed in to GitHub. Download the `.img.xz` and select **Use custom** in Raspberry Pi Imager.
+**Flashing erases the card. Back up your sessions first.**
+The Pi boots straight into the portrait app on the Waveshare 3.5-inch LCD (B) V2.
+The image includes drivers for the HackRF One and RTL-SDR Blog V3.
+
+Every push to `main` builds an image identified by its commit.
+To build locally, run `./scripts/build-pi-image.sh` with Docker.
+See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot and touch calibration.
+
 ## Features
 
 - Runtime discovery of SoapySDR hardware, classified as receive-capable,
@@ -52,7 +64,7 @@ SoapySDR-compatible device (RTL-SDR, HackRF, ADALM-PLUTO, LimeSDR, BladeRF,
   purple controls, teal receiver indicators and coral transmit warnings.
   Fonts and artwork are available offline.
 
-## Getting started
+## Desktop development
 
 ### Prerequisites
 
@@ -184,5 +196,6 @@ src/pipeline  capture, playback, transmission, repeater and offline analysis
 src/ui        Qt Widgets front end
 samples/      example capture (PortaPack .C16 + sidecar)
 tests/        Qt Test regression suite
+image/        Pi 5 image configuration, boot files, services and verification
 cad/          modular FreeCAD assemblies, electronics, viewer and print files
 ```

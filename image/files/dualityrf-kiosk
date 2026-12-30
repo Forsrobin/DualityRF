@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+# SPI may register before or after the Pi's built-in framebuffer.
+for fb in /sys/class/graphics/fb[0-9]*; do
+    [ -r "$fb/virtual_size" ] || continue
+    [ "$(cat "$fb/virtual_size")" = 320,480 ] || continue
+    [ -w "/dev/${fb##*/}" ] || continue
+    panel="/dev/${fb##*/}"
+    break
+done
+if [ -z "${panel:-}" ]; then
+    echo 'Waiting for the 320x480 SPI framebuffer' >&2
+    exit 1
+fi
+export QT_QPA_PLATFORM="linuxfb:fb=$panel"
+exec /usr/local/bin/duality_rf --kiosk

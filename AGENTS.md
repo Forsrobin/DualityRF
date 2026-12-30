@@ -17,6 +17,7 @@ cmake --build --preset release --parallel 4
 - `tests/UiTest.cpp` uses Qt Test, temporary data and settings, offscreen Qt and `MainWindow(false)` to skip initial device discovery. Run this for navigation, layout, session, waterfall and analysis changes. Keep automated tests hardware-free. Exercise radio hardware only when explicitly requested.
 - `./build/release/src/duality_rf` launches the application with device discovery. `--kiosk` requests fullscreen and always-on-top. `build.sh` is a separate local workflow using `build/src/duality_rf`. Check its options before using it on a configured Pi.
 - CMake builds static libraries under `src/`. List new files in the module's `CMakeLists.txt` and packaged assets in `src/resources.qrc`. `src/core/Version.h.in` gets the project version from the top-level CMake file. Node tooling is for commit checks and release automation.
+- Run `./scripts/build-pi-image.sh` for the same ARM64 build as `.github/workflows/pi-image.yml`. Every push to main produces a commit-labelled `.img.xz`. Keep versioned releases separate. Check [the image guide](docs/PI_IMAGE.md) before changing packages, boot settings or the kiosk service.
 
 ## Where changes belong
 
@@ -24,6 +25,7 @@ cmake --build --preset release --parallel 4
 | --- | --- |
 | Launch, page routing, signal wiring | `src/main.cpp`, `src/ui/MainWindow.cpp` (`setupNavigation`, `wireCapture`, `wireSessions`, `wireStandalonePrograms`) |
 | Boot, launcher, navigation bar | `src/ui/SplashPage.cpp`, `HomePage.cpp`, `ProgramScreen.cpp`, `components/Artwork.cpp` |
+| Pi 5 SD image and startup | `image/Dockerfile`, `image/config/pi5.yaml`, `image/layer/`, `image/install.sh` and `image/files/`. Keep the boot fragments under `dualityrf.d` tracked. Update `image/verify.sh` with changes to the disk layout. |
 | Morse | `src/ui/programs/BeaconProgram.cpp` and the Beacon handlers in `MainWindow.cpp` |
 | Colors, typography, transitions, touch controls | `src/ui/Theme.*`, `components/Motion.*`, `TouchDialogs`, `DeviceBadge`, `HazardButton`, `NumpadOverlay`, `ToastManager` |
 | Screens and forms | `src/ui/programs/` composes `src/ui/panels/`. Reuse `ProgramLayout`, `SessionList`, `VizPanel` and `ICaptureControls`. |

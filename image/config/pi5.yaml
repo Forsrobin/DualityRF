@@ -1,0 +1,25 @@
+device:
+  layer: rpi5
+  hostname: dualityrf
+  user1: duality
+  user1groups: video,input,plugdev
+  user1sudo: none
+
+image:
+  layer: image-rpios
+  name: dualityrf
+  outputdir: /work/output
+  devid_scheme: partuuid
+  boot_part_size: 256M
+  root_part_size: 2048M
+
+deploy:
+  compression: none
+
+layer:
+  base: debian-trixie-arm64
+  firmware: rpi-debian-trixie
+  networking: systemd-net-min
+  time: systemd-timesyncd
+  hosts: rpi-misc-skel
+  app: dualityrf

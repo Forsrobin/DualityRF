@@ -1,0 +1,23 @@
+# METABEGIN
+# X-Env-Layer-Name: dualityrf
+# X-Env-Layer-Category: app
+# X-Env-Layer-Version: 1.0.0
+# X-Env-Layer-Desc: DualityRF touchscreen appliance on Raspberry Pi 5.
+# X-Env-Layer-Requires: device-user-admin,systemd-min
+# METAEND
+---
+mmdebstrap:
+  packages:
+    - libqt6widgets6
+    - qt6-qpa-plugins
+    - libfftw3-single3
+    - libsoapysdr0.8
+    - soapysdr-module-hackrf
+    - soapysdr-module-rtlsdr
+    - libinput10
+    - kmod
+    - cloud-guest-utils
+    - e2fsprogs
+  customize-hooks:
+    - /opt/duality/install.sh "$1"
+    - $BDEBSTRAP_HOOKS/enable-units "$1" dualityrf.service

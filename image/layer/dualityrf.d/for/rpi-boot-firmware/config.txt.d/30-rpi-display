@@ -1,0 +1,6 @@
+# Waveshare 3.5inch RPi LCD (B) V2, ILI9486 and ADS7846 on SPI0.
+[all]
+dtparam=spi=on
+dtoverlay=waveshare35b-v2,rotate=0
+dtoverlay=
+disable_splash=1

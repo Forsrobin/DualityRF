@@ -1,5 +1,7 @@
 # Prerequisites
 *.d
+!image/layer/dualityrf.d/
+!image/layer/dualityrf.d/**/
 build/
 # Compiled Object files
 *.slo

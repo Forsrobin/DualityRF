@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+# Only grow this image's second partition on the SD card we booted from.
+[ "$(findmnt -nro MAJ:MIN /)" = "$(cat /sys/class/block/mmcblk0p2/dev)" ]
+[ "$(findmnt -nro MAJ:MIN /boot/firmware)" = "$(cat /sys/class/block/mmcblk0p1/dev)" ]
+[ "$(findmnt -nro FSTYPE /)" = ext4 ]
+if ! output=$(growpart /dev/mmcblk0 2); then
+    # A previous boot may have grown the partition but not the filesystem.
+    case "$output" in
+        NOCHANGE:*) ;;
+        *) echo "$output" >&2; exit 1 ;;
+    esac
+fi
+resize2fs /dev/mmcblk0p2
+touch /var/lib/dualityrf/grown
