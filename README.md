@@ -194,7 +194,6 @@ src/dsp       FFT engine, windows, spectrum processing, waveform generators
 src/storage   sessions, IQ file I/O (cs16/cf32 + .C16 import), fft cache
 src/pipeline  capture, playback, transmission, repeater and offline analysis
 src/ui        Qt Widgets front end
-samples/      example capture (PortaPack .C16 + sidecar)
 tests/        Qt Test regression suite
 image/        Pi 5 image configuration, boot files, services and verification
 cad/          modular FreeCAD assemblies, electronics, viewer and print files

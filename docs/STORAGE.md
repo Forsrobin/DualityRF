@@ -28,8 +28,8 @@ Raw interleaved samples, no header (all description lives in
 `metadata.json`). Native recording format is **cs16** — interleaved signed
 16-bit little-endian I,Q pairs, full-scale ±32767. Rationale: half the disk
 and I/O bandwidth of float (Raspberry Pi friendly) and identical to the
-PortaPack/HackRF `.C16` convention, so existing captures (e.g.
-`BBD_0001.C16` + its `.TXT` sidecar) import directly.
+PortaPack/HackRF `.C16` convention, so existing captures with a `.TXT`
+sidecar import directly.
 
 `IqFileReader` also reads **cf32** (interleaved float32) so foreign
 recordings can be analyzed; the `format` field in metadata selects the

@@ -39,6 +39,9 @@ build/
 *.out
 *.app
 
+# Local editor metadata and personal IQ captures
+/.project
+/samples/
 .cache/
 *.dwangd
 compile_commands.json
