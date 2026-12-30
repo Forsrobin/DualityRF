@@ -64,6 +64,12 @@ JSON array; one object per recording:
 `concurrentTx`, when a waveform was transmitted during capture, records the
 generator type and its parameters.
 
+New recordings include `dcRemoved` and `iqBalanced` booleans. The signed
+`rxOffsetHz` is the hardware tuning frequency minus `frequencyHz`, which
+remains the centre of the stored samples. Processing is already applied to the
+IQ. Playback and offline analysis use it as stored. Missing fields on older
+recordings default to false, false and zero.
+
 ## `session.json`
 
 ```json

@@ -334,9 +334,9 @@ void MainWindow::wireCapture() {
           &MainWindow::rearmAuto);
   connect(&m_capture, &CapturePipeline::errorOccurred, this,
           [this](const QString &msg) {
+            stopCapture();
             statusBar()->showMessage(msg);
-            if (m_activeCapture)
-              m_activeCapture->setRunning(false);
+            m_toasts->show(msg);
           });
 }
 
@@ -665,6 +665,7 @@ void MainWindow::startCapture(bool record) {
 
   CapturePipeline::Plan plan;
   plan.params = m_activeCapture->streamParams();
+  plan.corrections = m_devicesProgram->rxCorrections();
   plan.trigger = m_activeCapture->trigger();
   plan.captureRangeHz = m_activeCapture->captureRangeHz();
   if (autoMode) {
@@ -774,7 +775,7 @@ void MainWindow::driveAutoCapture(const QVector<float> &row) {
     }
     break;
   case AutoPhase::Finalizing:
-    break; // waiting for the worker to trim + write the segment
+    break; // waiting for the worker to commit the segment
   }
 }
 
@@ -915,6 +916,7 @@ void MainWindow::startJam() {
     if (auto rxDevice = m_deviceManager.open(*rxInfo)) {
       CapturePipeline::Plan plan;
       plan.params = params; // monitor only (no output path)
+      plan.corrections = m_devicesProgram->rxCorrections();
       m_jamMonitor.start(std::move(rxDevice), plan);
     }
   }
@@ -960,6 +962,7 @@ void MainWindow::startBeacon() {
     if (auto rxDevice = m_deviceManager.open(*rxInfo)) {
       CapturePipeline::Plan plan;
       plan.params = params; // monitor only (no output path)
+      plan.corrections = m_devicesProgram->rxCorrections();
       m_beaconMonitor.start(std::move(rxDevice), plan);
     }
   }
@@ -1010,6 +1013,7 @@ void MainWindow::startSentry() {
   m_sentryParams = m_sentryProgram->streamParams();
   CapturePipeline::Plan plan;
   plan.params = m_sentryParams; // monitor only (no output path)
+  plan.corrections = m_devicesProgram->rxCorrections();
   if (!m_sentryMonitor.start(std::move(rxDevice), plan)) {
     m_sentryTxDevice.reset();
     m_sentryProgram->setRunning(false);
@@ -1121,6 +1125,7 @@ void MainWindow::startRepeater() {
   const StreamParams rxParams = m_repeaterProgram->rxParams();
   RepeaterPipeline::Config cfg;
   cfg.rxParams = rxParams;
+  cfg.corrections = m_devicesProgram->rxCorrections();
   cfg.txFrequencyHz = rxParams.frequencyHz + m_repeaterProgram->offsetHz();
   cfg.txGainDb = m_repeaterProgram->txGainDb();
   cfg.thresholdDb = m_repeaterProgram->thresholdDb();
@@ -1170,6 +1175,7 @@ void MainWindow::startIdentifier() {
   m_identifierParams = m_identifierProgram->streamParams();
   CapturePipeline::Plan plan;
   plan.params = m_identifierParams; // monitor only (no output path)
+  plan.corrections = m_devicesProgram->rxCorrections();
   if (!m_identifierMonitor.start(std::move(rxDevice), plan)) {
     m_identifierProgram->setRunning(false);
     return;

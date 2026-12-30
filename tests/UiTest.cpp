@@ -8,6 +8,8 @@
 #include "ui/components/DeviceBadge.h"
 #include "ui/components/NumpadOverlay.h"
 #include "ui/components/TouchDialogs.h"
+#include "ui/panels/CaptureControlPanel.h"
+#include "ui/panels/CapturePanel.h"
 #include "ui/panels/PlaybackPanel.h"
 #include "ui/panels/SessionList.h"
 #include "ui/programs/CaptureProgram.h"
@@ -22,8 +24,10 @@
 #include <QFileSystemModel>
 #include <QLabel>
 #include <QListWidget>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -261,6 +265,60 @@ private slots:
             open->click();
         });
         QCOMPARE(TouchDialogs::chooseIqFile(&host, iq.fileName()), iq.fileName());
+    }
+
+    void autoCaptureDelay()
+    {
+        QSettings prefs;
+        const auto fobKey = QStringLiteral("capture/hangTimeMs");
+        const auto captureKey = QStringLiteral("captureProg/hangTimeMs");
+        QCOMPARE(CapturePanel().hangTimeMs(), 250.);
+        QCOMPARE(CaptureControlPanel().hangTimeMs(), 250.);
+        prefs.setValue(fobKey, 350);
+        prefs.setValue(captureKey, 700);
+        QCOMPARE(CapturePanel().hangTimeMs(), 350.);
+        QCOMPARE(CaptureControlPanel().hangTimeMs(), 700.);
+        prefs.remove(fobKey);
+        prefs.remove(captureKey);
+    }
+
+    void receiverSettings()
+    {
+        DeviceManager manager;
+        DevicesProgram page(&manager);
+        page.setFixedSize(320, 400);
+        page.show();
+        auto *open = page.findChild<QPushButton *>("rxCorrections");
+        QVERIFY(open);
+        QVERIFY(page.rxCorrections().removeDc);
+        QVERIFY(!page.rxCorrections().balanceIq && !page.rxCorrections().offsetTuning);
+
+        for (const bool save : {false, true}) {
+            QTimer::singleShot(0, &page, [save] {
+                auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                QTimer::singleShot(3000, dialog, &QDialog::reject);
+                QVERIFY(dialog->width() <= 320 && dialog->height() <= 480);
+                auto *dc = button(dialog, "Remove DC offset");
+                auto *iq = button(dialog, "Balance I/Q");
+                auto *shift = button(dialog, "Offset tuning");
+                QVERIFY(dc && iq && shift);
+                QVERIFY(dc->isChecked() && !iq->isChecked() && !shift->isChecked());
+                iq->click();
+                shift->click();
+                auto *action = button(dialog, save ? "SAVE" : "CANCEL");
+                QVERIFY(action && dialog->rect().contains(action->geometry()));
+                action->click();
+            });
+            tap(open);
+            QCOMPARE(page.rxCorrections().balanceIq, save);
+            QCOMPARE(page.rxCorrections().offsetTuning, save);
+        }
+        checkWidth(&page);
+        QVERIFY(open->sizeHint().width() <= open->width());
+        DevicesProgram restored(&manager);
+        QVERIFY(restored.rxCorrections().removeDc && restored.rxCorrections().balanceIq &&
+                restored.rxCorrections().offsetTuning);
     }
 
     void navigation()

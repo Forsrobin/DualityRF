@@ -2,6 +2,7 @@
 
 #include "core/Version.h"
 #include "dsp/BandTrimmer.h"
+#include "dsp/RxConditioner.h"
 #include "dsp/SpectrumProcessor.h"
 #include "sdr/IReceiver.h"
 #include "storage/IqFileWriter.h"
@@ -17,8 +18,7 @@ namespace duality {
 
 namespace {
 constexpr std::size_t kChunkSamples = 16384;
-// Safety cap on a single auto-capture segment held in memory before it is
-// trimmed and written (~64M samples). A signal longer than this is split.
+// Keep the existing limit per automatic recording. A longer signal is split.
 constexpr qint64 kMaxSegmentSamples = 64 * 1024 * 1024;
 }
 
@@ -44,13 +44,20 @@ bool CapturePipeline::start(std::shared_ptr<ISDRDevice> device,
         emit errorOccurred(tr("Selected device cannot receive"));
         return false;
     }
-    if (!rx->configure(plan.params)) {
+    const auto hw = receiverTuning(plan.params, plan.corrections,
+        plan.corrections.offsetTuning ? device->frequencyRange() : Range{});
+    if (!hw) {
+        emit errorOccurred(tr("Invalid RX tuning. Check frequency and offset."));
+        return false;
+    }
+    if (!rx->configure(*hw)) {
         emit errorOccurred(tr("Receiver rejected the stream parameters"));
         return false;
     }
 
     m_device = std::move(device);
     m_plan = plan;
+    m_rxTuning = *hw;
 
     SpectrumProcessor::Config specCfg;
     m_spectrum->start(specCfg);
@@ -108,6 +115,9 @@ RecordingMetadata CapturePipeline::makeMeta(const QString &outputPath,
     meta.sampleRateHz = sampleRateHz;
     meta.bandwidthHz = bandwidthHz;
     meta.rxGainDb = m_plan.params.gainDb;
+    meta.dcRemoved = m_plan.corrections.removeDc;
+    meta.iqBalanced = m_plan.corrections.balanceIq;
+    meta.rxOffsetHz = m_rxTuning.frequencyHz - meta.frequencyHz;
     meta.txGainDb = m_plan.txGainDb;
     meta.startedUtc = startUtc;
     meta.samples = samples;
@@ -134,19 +144,23 @@ void CapturePipeline::workerLoop(std::stop_token st)
         return;
     }
 
-    const bool record = !m_plan.outputPath.isEmpty();
+    // A run either records one manual file or monitors for auto segments.
+    // Filter and write both incrementally so closing a long burst costs
+    // just the last FFT block, trimming the quiet tail and committing it.
+    const bool manual = !m_plan.outputPath.isEmpty();
+    BandTrimmer trimmer(m_plan.params.sampleRateHz, m_plan.captureRangeHz);
+    const double bandwidth = trimmer.passthrough() ? m_plan.params.bandwidthHz
+                                                    : trimmer.bandwidthHz();
     std::unique_ptr<IqFileWriter> writer;
-    if (record)
+    if (manual)
         writer = std::make_unique<IqFileWriter>(m_plan.outputPath);
 
-    // A manual recording is trimmed to the capture range as it streams to disk,
-    // so the stored file only contains the band of interest (the live spectrum
-    // still gets the full-rate samples). Auto segments trim separately below.
-    BandTrimmer mainTrimmer(m_plan.params.sampleRateHz, m_plan.captureRangeHz);
-    const bool trimMain = record && !mainTrimmer.passthrough();
-    if (trimMain)
-        mainTrimmer.resetStream();
-    qint64 outSamples = 0;
+    const auto append = [&](std::span<const Complex> samples) {
+        if (trimmer.passthrough())
+            return writer->write(samples);
+        const auto out = trimmer.processStream(samples);
+        return out.empty() || writer->write(out);
+    };
 
     const qint64 targetSamples =
         m_plan.durationSec > 0.0
@@ -155,61 +169,41 @@ void CapturePipeline::workerLoop(std::stop_token st)
             : -1;
 
     std::vector<Complex> chunk(kChunkSamples);
+    RxConditioner conditioner(m_plan.params, m_plan.corrections, m_rxTuning);
     qint64 total = 0;
     const QDateTime startedUtc = QDateTime::currentDateTimeUtc();
     auto lastProgress = clock::now();
     bool writeFailed = false;
 
-    // Auto-capture segment carved out of the running stream.
-    bool segActive = false;
-    QString segPath;
     QDateTime segStart;
-    std::vector<Complex> segBuf;
-    // Rolling tail of the most recent samples, kept while no segment is open so
-    // a segment can be seeded with pre-roll and not clip a signal's onset.
     std::vector<Complex> preRoll;
     const std::size_t preRollCap =
         static_cast<std::size_t>(std::max<qint64>(0, m_plan.preRollSamples));
 
     const auto finalizeSegment = [&](qint64 dropTrailing) {
-        if (!segActive)
-            return;
-        segActive = false;
-        // Drop the trailing hang samples the state machine held open, then
-        // band-trim what remains.
-        const std::size_t drop = std::min<std::size_t>(
-            static_cast<std::size_t>(std::max<qint64>(0, dropTrailing)),
-            segBuf.size());
-        segBuf.resize(segBuf.size() - drop);
-        const BandTrimmer trimmer(m_plan.params.sampleRateHz,
-                                  m_plan.captureRangeHz);
-        const std::vector<Complex> trimmed = trimmer.process(segBuf);
-        segBuf.clear();
-        segBuf.shrink_to_fit();
-
-        // Too short to be a real transmission: drop it so no empty/near-silent
-        // file lands in the session.
-        if (static_cast<qint64>(trimmed.size()) < m_plan.minSegmentSamples) {
+        if (!writer)
+            return true;
+        auto segment = std::move(writer);
+        const auto tail = trimmer.flushStream();
+        const qint64 keep = segment->samplesWritten() +
+                            static_cast<qint64>(tail.size()) - dropTrailing;
+        if (keep <= 0 || keep < m_plan.minSegmentSamples) {
             QMetaObject::invokeMethod(
                 this, [this] { emit segmentDiscarded(); },
                 Qt::QueuedConnection);
-            return;
+            return true; // the uncommitted file is discarded
         }
 
-        const double outRate = trimmer.outputRateHz();
-        const double bwHz = trimmer.passthrough() ? m_plan.params.bandwidthHz
-                                                  : trimmer.bandwidthHz();
-        {
-            IqFileWriter segWriter(segPath);
-            segWriter.write(std::span(trimmed.data(), trimmed.size()));
-            segWriter.finalize();
-        }
-        RecordingMetadata meta =
-            makeMeta(segPath, segStart, outRate, bwHz,
-                     static_cast<qint64>(trimmed.size()));
+        const QString path = segment->path();
+        if ((!tail.empty() && !segment->write(tail)) ||
+            !segment->finalize(dropTrailing))
+            return false;
+        const auto meta = makeMeta(path, segStart, trimmer.outputRateHz(),
+                                   bandwidth, segment->samplesWritten());
         QMetaObject::invokeMethod(
             this, [this, meta] { emit segmentFinished(meta); },
             Qt::QueuedConnection);
+        return true;
     };
 
     while (!st.stop_requested()) {
@@ -226,22 +220,25 @@ void CapturePipeline::workerLoop(std::stop_token st)
             dropTrailing = m_segDropTrailing;
             m_segDropTrailing = 0;
         }
-        if (!startPath.isEmpty()) {
-            finalizeSegment(0); // close any segment still open
-            segActive = true;
-            segPath = startPath;
-            segStart = QDateTime::currentDateTimeUtc();
-            // Seed with the pre-roll captured just before onset, backdating the
-            // start time to match.
-            segBuf = preRoll;
-            const double rate = m_plan.params.sampleRateHz;
-            if (rate > 0.0 && !preRoll.empty())
-                segStart = segStart.addMSecs(
-                    -static_cast<qint64>(preRoll.size() * 1000.0 / rate));
-            preRoll.clear(); // rebuilt fresh after this segment closes
+        if (!manual && !startPath.isEmpty()) {
+            if (!finalizeSegment(0)) {
+                writeFailed = true;
+                break;
+            }
+            segStart = QDateTime::currentDateTimeUtc().addMSecs(
+                -static_cast<qint64>(preRoll.size() * 1000.0 / m_plan.params.sampleRateHz));
+            writer = std::make_unique<IqFileWriter>(startPath, IqFileWriter::Mode::Atomic);
+            trimmer.resetStream();
+            if (!writer->isOpen() || (!preRoll.empty() && !append(preRoll))) {
+                writeFailed = true;
+                break;
+            }
+            preRoll.clear();
         }
-        if (stopSeg)
-            finalizeSegment(dropTrailing);
+        if (!manual && stopSeg && !finalizeSegment(dropTrailing)) {
+            writeFailed = true;
+            break;
+        }
 
         std::size_t want = chunk.size();
         if (targetSamples >= 0)
@@ -251,28 +248,19 @@ void CapturePipeline::workerLoop(std::stop_token st)
         if (got == 0)
             continue; // timeout/overflow; poll the stop token again
 
+        // All views, triggers, pre-roll and files share the same logical IQ.
+        conditioner.process(std::span(chunk.data(), got));
         m_spectrum->buffer()->write(std::span(chunk.data(), got));
         if (writer) {
-            bool ok = true;
-            if (trimMain) {
-                const std::vector<Complex> t =
-                    mainTrimmer.processStream(std::span(chunk.data(), got));
-                if (!t.empty()) {
-                    ok = writer->write(std::span(t.data(), t.size()));
-                    outSamples += static_cast<qint64>(t.size());
-                }
-            } else {
-                ok = writer->write(std::span(chunk.data(), got));
-            }
-            if (!ok) {
+            if (!append(std::span(chunk.data(), got))) {
                 writeFailed = true;
                 break;
             }
-        }
-        if (segActive) {
-            segBuf.insert(segBuf.end(), chunk.data(), chunk.data() + got);
-            if (static_cast<qint64>(segBuf.size()) >= kMaxSegmentSamples)
-                finalizeSegment(0); // safety valve; splits an overlong signal
+            if (!manual && writer->samplesWritten() >= kMaxSegmentSamples &&
+                !finalizeSegment(0)) {
+                writeFailed = true;
+                break;
+            }
         } else if (preRollCap > 0) {
             // Keep the most recent preRollCap samples ready to seed the next
             // segment.
@@ -293,35 +281,26 @@ void CapturePipeline::workerLoop(std::stop_token st)
         if (targetSamples >= 0 && total >= targetSamples)
             break;
     }
-    finalizeSegment(0); // commit a segment left open at stop
     rx->stop();
 
     RecordingMetadata meta;
-    if (writer) {
-        if (trimMain && !writeFailed) {
-            const std::vector<Complex> tail = mainTrimmer.flushStream();
-            if (!tail.empty()) {
-                writer->write(std::span(tail.data(), tail.size()));
-                outSamples += static_cast<qint64>(tail.size());
-            }
-        }
-        writer->finalize();
-        meta = trimMain
-                   ? makeMeta(m_plan.outputPath, startedUtc,
-                              mainTrimmer.outputRateHz(),
-                              mainTrimmer.bandwidthHz(), outSamples)
-                   : makeMeta(m_plan.outputPath, startedUtc,
-                              m_plan.params.sampleRateHz,
-                              m_plan.params.bandwidthHz, total);
+    if (!writeFailed && manual) {
+        const auto tail = trimmer.flushStream();
+        writeFailed = (!tail.empty() && !writer->write(tail)) || !writer->finalize();
+        if (!writeFailed)
+            meta = makeMeta(m_plan.outputPath, startedUtc, trimmer.outputRateHz(),
+                            bandwidth, writer->samplesWritten());
+    } else if (!writeFailed) {
+        writeFailed = !finalizeSegment(0); // keep a segment left open at stop
     }
 
     QMetaObject::invokeMethod(
         this,
-        [this, meta, record, writeFailed] {
+        [this, meta, manual, writeFailed] {
             m_running = false;
             if (writeFailed)
                 emit errorOccurred(tr("Recording aborted: disk write failed"));
-            emit finished(meta, record && !writeFailed);
+            emit finished(meta, manual && !writeFailed);
         },
         Qt::QueuedConnection);
 }

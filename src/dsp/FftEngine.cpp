@@ -12,7 +12,7 @@ namespace {
 std::mutex g_planMutex; // fftwf plan creation/destruction is not thread-safe
 }
 
-FftEngine::FftEngine(int size)
+FftEngine::FftEngine(int size, Direction direction)
     : m_size(size)
 {
     std::scoped_lock lock(g_planMutex);
@@ -21,7 +21,8 @@ FftEngine::FftEngine(int size)
     m_plan = fftwf_plan_dft_1d(size,
                                reinterpret_cast<fftwf_complex *>(m_in),
                                reinterpret_cast<fftwf_complex *>(m_out),
-                               FFTW_FORWARD, FFTW_ESTIMATE);
+                               direction == Direction::Forward ? FFTW_FORWARD : FFTW_BACKWARD,
+                               FFTW_ESTIMATE);
 }
 
 FftEngine::~FftEngine()

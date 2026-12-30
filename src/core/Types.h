@@ -33,4 +33,11 @@ struct StreamParams {
     double gainDb = 0.0;
 };
 
+// Snapshot at RX start. Keep receiver processing separate from TX tuning.
+struct RxCorrections {
+    bool removeDc = true;
+    bool balanceIq = false;
+    bool offsetTuning = false;
+};
+
 } // namespace duality

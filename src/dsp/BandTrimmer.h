@@ -1,7 +1,9 @@
 #pragma once
 
 #include "core/Types.h"
+#include "dsp/FftEngine.h"
 
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -30,24 +32,26 @@ public:
     // One-shot: trim a whole buffer at once (used for short bursts).
     std::vector<Complex> process(std::span<const Complex> in) const;
 
-    // Streaming: trim an arbitrarily long capture chunk-by-chunk while keeping
-    // filter/decimation continuity across calls. resetStream() before the
-    // first chunk; flushStream() after the last to emit the tail.
+    // Streaming overlap-save convolution. resetStream() before the first
+    // chunk, flushStream() after the last. Together they produce exactly
+    // one output per input with the same alignment as process().
     void resetStream();
     std::vector<Complex> processStream(std::span<const Complex> in);
     std::vector<Complex> flushStream();
 
 private:
+    std::vector<Complex> filterPending(bool final);
+
     double m_inputRateHz;
     double m_bandwidthHz;
     int m_decimation = 1;
     std::vector<float> m_taps; // real windowed-sinc low-pass; empty = passthrough
 
     // Streaming state (see processStream()).
-    std::vector<Complex> m_hist; // unconsumed input samples
-    std::size_t m_baseIndex = 0; // absolute index of m_hist[0]
-    std::size_t m_nextK = 0;     // next output index to produce
-    std::size_t m_skip = 0;      // future input samples to discard (decim gap)
+    std::unique_ptr<FftEngine> m_forward, m_inverse;
+    std::vector<float> m_response;
+    std::vector<Complex> m_block;
+    std::vector<Complex> m_hist;
 };
 
 } // namespace duality

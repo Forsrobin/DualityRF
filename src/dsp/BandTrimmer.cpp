@@ -87,73 +87,73 @@ std::vector<Complex> BandTrimmer::process(std::span<const Complex> in) const
 
 void BandTrimmer::resetStream()
 {
-    m_hist.clear();
-    m_baseIndex = 0;
-    m_nextK = 0;
-    m_skip = 0;
+    if (passthrough())
+        return;
+
+    const std::size_t half = m_taps.size() / 2;
+    m_hist.assign(half, Complex{}); // zero extension at the left edge
+    if (m_forward)
+        return;
+
+    // Centre the symmetric FIR at bin zero so its frequency response is
+    // real. Fold FFTW's inverse scaling into the once-per-filter setup.
+    constexpr int n = 4096; // at most 1023 taps, at least 3074 valid outputs
+    m_forward = std::make_unique<FftEngine>(n);
+    m_inverse = std::make_unique<FftEngine>(n, FftEngine::Direction::Inverse);
+    m_block.resize(n);
+    for (std::size_t i = 0; i < m_taps.size(); ++i)
+        m_block[(n + i - half) % n] = m_taps[i];
+    m_forward->execute(m_block, m_block);
+    m_response.resize(n);
+    for (int i = 0; i < n; ++i)
+        m_response[i] = m_block[i].real() / n;
 }
 
 std::vector<Complex> BandTrimmer::processStream(std::span<const Complex> in)
 {
-    if (m_taps.empty())
-        return std::vector<Complex>(in.begin(), in.end());
+    if (passthrough())
+        return {in.begin(), in.end()};
+    if (!m_forward)
+        resetStream();
+    m_hist.insert(m_hist.end(), in.begin(), in.end());
+    return filterPending(false);
+}
 
-    const std::size_t taps = m_taps.size();
-    const std::size_t dec = static_cast<std::size_t>(m_decimation);
+std::vector<Complex> BandTrimmer::filterPending(bool final)
+{
+    const std::size_t n = m_block.size();
+    const std::size_t overlap = m_taps.size() - 1;
+    const std::size_t step = n - overlap;
+    if (final)
+        m_hist.resize(m_hist.size() + overlap / 2); // right edge
+    else if (m_hist.size() < n)
+        return {};
 
-    // Discard any input the decimation phase skipped over on a previous chunk.
-    std::size_t off = 0;
-    if (m_skip > 0) {
-        const std::size_t drop = std::min(m_skip, in.size());
-        off = drop;
-        m_skip -= drop;
-        m_baseIndex += drop;
-    }
-    m_hist.insert(m_hist.end(), in.begin() + off, in.end());
-
-    // A causal FIR: output k uses input window [k*dec, k*dec + taps). Emit
-    // every output whose full window has arrived. The group delay (half the
-    // filter) is harmless for storage/replay.
+    const std::size_t available = m_hist.size() - overlap;
+    const std::size_t count = final ? available : available / step * step;
     std::vector<Complex> out;
-    while (true) {
-        const std::size_t s = m_nextK * dec;
-        if (s + taps > m_baseIndex + m_hist.size())
-            break;
-        const std::size_t local = s - m_baseIndex;
-        Complex acc{0.0f, 0.0f};
-        for (std::size_t j = 0; j < taps; ++j)
-            acc += m_taps[j] * m_hist[local + j];
-        out.push_back(acc);
-        ++m_nextK;
+    out.reserve(count);
+    for (std::size_t start = 0; start < count; start += step) {
+        if (start + n > m_hist.size())
+            m_hist.resize(start + n); // last partial block only
+        m_forward->execute(std::span(m_hist).subspan(start, n), m_block);
+        for (std::size_t i = 0; i < n; ++i)
+            m_block[i] *= m_response[i];
+        m_inverse->execute(m_block, m_block);
+        // Circular wrap affects only the outer half-filter on each side.
+        const auto first = m_block.begin() + overlap / 2;
+        out.insert(out.end(), first, first + std::min(step, count - start));
     }
-
-    // Drop consumed history; if decimation stepped past what we hold, remember
-    // how much future input to skip.
-    const std::size_t nextStart = m_nextK * dec;
-    const std::size_t received = m_baseIndex + m_hist.size();
-    if (nextStart <= received) {
-        m_hist.erase(m_hist.begin(),
-                     m_hist.begin() + (nextStart - m_baseIndex));
-        m_baseIndex = nextStart;
-    } else {
-        m_hist.clear();
-        m_skip += nextStart - received;
-        m_baseIndex = received;
-    }
+    if (final)
+        resetStream();
+    else
+        m_hist.erase(m_hist.begin(), m_hist.begin() + count);
     return out;
 }
 
 std::vector<Complex> BandTrimmer::flushStream()
 {
-    if (m_taps.empty()) {
-        resetStream();
-        return {};
-    }
-    // Zero-pad so the final windows complete, then reset.
-    const std::vector<Complex> pad(m_taps.size(), Complex{0.0f, 0.0f});
-    std::vector<Complex> out = processStream(pad);
-    resetStream();
-    return out;
+    return m_forward ? filterPending(true) : std::vector<Complex>{};
 }
 
 } // namespace duality

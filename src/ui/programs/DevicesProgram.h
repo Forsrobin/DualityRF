@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Types.h"
 #include "sdr/DeviceInfo.h"
 
 #include <QWidget>
@@ -28,6 +29,7 @@ public:
 
     std::optional<DeviceInfo> selectedRx() const;
     std::optional<DeviceInfo> selectedTx() const;
+    RxCorrections rxCorrections() const { return m_corrections; }
 
     // Scroll a section into view (used when opened from a top-bar badge).
     void focusReceiver();
@@ -44,6 +46,7 @@ private:
                   const QString &settingsKey);
 
     DeviceManager *m_manager;
+    RxCorrections m_corrections;
     QScrollArea *m_scroll;
     ScanIndicator *m_scan;
     QPushButton *m_scanButton;

@@ -16,7 +16,7 @@ class SpectrumProcessor;
 
 // In-memory store-and-forward repeater. One worker thread receives on a
 // channel, watches the envelope for a transmission (simple power detector with
-// hang time), buffers the raw IQ of that burst in memory, then — as soon as the
+// hang time), buffers the conditioned IQ of that burst in memory, then — as soon as the
 // signal drops — retransmits the captured samples once through the transmitter,
 // optionally shifted by a carrier offset. The receiver keeps running while the
 // retransmission plays out on a side thread, so the live spectrum shows the
@@ -29,6 +29,7 @@ class RepeaterPipeline : public QObject {
 public:
     struct Config {
         StreamParams rxParams;      // receive tuning (freq, rate, gain, bw)
+        RxCorrections corrections;
         double txFrequencyHz = 0.0; // retransmit carrier (rx freq + offset)
         double txGainDb = 0.0;
         // Trigger level for the time-domain power detector, in dBFS (mean
@@ -75,6 +76,7 @@ private:
     std::shared_ptr<ISDRDevice> m_rxDevice;
     std::shared_ptr<ISDRDevice> m_txDevice;
     Config m_config;
+    StreamParams m_rxTuning;
     std::jthread m_worker;
     // Duplex mode only: the worker offloads each retransmission here so its RX
     // loop keeps feeding the spectrum. m_txActive gates detection so the

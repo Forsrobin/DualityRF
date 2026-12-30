@@ -1,28 +1,28 @@
 #include "storage/IqFileWriter.h"
 
 #include <QDebug>
+#include <QFile>
+#include <QSaveFile>
 
 #include <algorithm>
 #include <cmath>
 
 namespace duality {
 
-IqFileWriter::IqFileWriter(const QString &path)
-    : m_file(path)
+IqFileWriter::IqFileWriter(const QString &path, Mode mode)
 {
-    if (!m_file.open(QIODevice::WriteOnly))
+    if (mode == Mode::Atomic)
+        m_file = std::make_unique<QSaveFile>(path);
+    else
+        m_file = std::make_unique<QFile>(path);
+    if (!m_file->open(QIODevice::WriteOnly))
         qWarning() << "IqFileWriter: cannot open" << path
-                   << m_file.errorString();
-}
-
-IqFileWriter::~IqFileWriter()
-{
-    finalize();
+                   << m_file->errorString();
 }
 
 bool IqFileWriter::write(std::span<const Complex> samples)
 {
-    if (!m_file.isOpen())
+    if (!isOpen())
         return false;
 
     m_conv.resize(samples.size() * 2);
@@ -36,23 +36,30 @@ bool IqFileWriter::write(std::span<const Complex> samples)
 
     const qint64 bytes =
         static_cast<qint64>(m_conv.size() * sizeof(std::int16_t));
-    if (m_file.write(reinterpret_cast<const char *>(m_conv.data()), bytes) !=
+    if (m_file->write(reinterpret_cast<const char *>(m_conv.data()), bytes) !=
         bytes) {
-        qWarning() << "IqFileWriter: short write on" << m_file.fileName()
-                   << m_file.errorString();
+        qWarning() << "IqFileWriter: short write on" << path()
+                   << m_file->errorString();
         return false;
     }
     m_samples += static_cast<qint64>(samples.size());
     return true;
 }
 
-bool IqFileWriter::finalize()
+bool IqFileWriter::finalize(qint64 dropTrailingSamples)
 {
-    if (!m_file.isOpen())
+    if (!isOpen() || !m_file->flush())
         return false;
-    const bool ok = m_file.flush();
-    m_file.close();
-    return ok;
+    if (dropTrailingSamples > 0) {
+        const qint64 keep = std::max<qint64>(0, m_samples - dropTrailingSamples);
+        if (!m_file->resize(keep * bytesPerSample(SampleFormat::Cs16)))
+            return false;
+        m_samples = keep;
+    }
+    if (auto *staged = qobject_cast<QSaveFile *>(m_file.get()))
+        return staged->commit();
+    m_file->close();
+    return true;
 }
 
 } // namespace duality

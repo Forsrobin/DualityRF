@@ -2,8 +2,9 @@
 
 #include "core/Types.h"
 
-#include <QFile>
+#include <QFileDevice>
 
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -13,18 +14,20 @@ namespace duality {
 // worker thread; QFile's internal buffering absorbs disk latency spikes.
 class IqFileWriter {
 public:
-    explicit IqFileWriter(const QString &path);
-    ~IqFileWriter();
+    // Auto segments stay private until finalized. Abandoning a segment
+    // (too short, disk full) discards the temporary file.
+    enum class Mode { Direct, Atomic };
+    explicit IqFileWriter(const QString &path, Mode mode = Mode::Direct);
 
-    bool isOpen() const { return m_file.isOpen(); }
-    QString path() const { return m_file.fileName(); }
+    bool isOpen() const { return m_file->isOpen(); }
+    QString path() const { return m_file->fileName(); }
     qint64 samplesWritten() const { return m_samples; }
 
     bool write(std::span<const Complex> samples);
-    bool finalize();
+    bool finalize(qint64 dropTrailingSamples = 0);
 
 private:
-    QFile m_file;
+    std::unique_ptr<QFileDevice> m_file;
     std::vector<std::int16_t> m_conv;
     qint64 m_samples = 0;
 };

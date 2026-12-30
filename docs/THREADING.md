@@ -6,7 +6,7 @@
 |---------------------|----------------------|-------------------------------------------------|----------|
 | Qt main (UI)        | QApplication         | widgets, painting, user input                   | app      |
 | Discovery worker    | DeviceManager        | SoapySDR enumerate + open (can take seconds)    | per scan |
-| RX worker           | CapturePipeline      | `IReceiver::read` loop, file writing            | per capture |
+| RX worker           | CapturePipeline      | `IReceiver::read`, receiver corrections, file writing | per capture |
 | Spectrum worker     | SpectrumProcessor    | window + FFT + averaging, emits dB rows         | per capture/playback view |
 | TX worker (playback)| PlaybackPipeline     | file read → `ITransmitter::write` loop          | per playback |
 | TX worker (waveform)| TransmitPipeline     | generator → `ITransmitter::write` loop          | per concurrent-TX stage |
@@ -25,6 +25,11 @@ when the recording list is rebuilt or the user returns to the session list.
 The destructor waits for outstanding work.
 
 ## Data paths and synchronization
+
+The UI copies receiver settings into each capture or repeater plan before
+starting the worker. The worker owns its `RxConditioner` and processes each
+read once, before the stream splits. Starting a new run resets DC and I/Q
+estimates, oscillator phase and filter history.
 
 1. **RX to display** uses the single-producer, single-consumer ring in
    `core/RingBuffer.h`. The RX worker writes up to the available capacity

@@ -21,8 +21,9 @@ The image includes drivers for the HackRF One and RTL-SDR Blog V3.
 The [Release workflow](https://github.com/Forsrobin/DualityRF/actions/workflows/release.yml)
 publishes each image and its SHA-256 checksum alongside the Linux packages.
 To build locally, run `./scripts/build-pi-image.sh` with Docker.
+Local filenames include the app version and UTC build time.
 On Linux, run `./scripts/flash_sd.py` and use the arrow keys to select the
-SD card and a build from `dist/pi/` or `dist/`. The flasher decompresses
+SD card and a build from `dist/pi/` or `dist/`, newest first. The flasher decompresses
 the image automatically and verifies the written card.
 See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot and touch calibration.
 
@@ -31,6 +32,9 @@ See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot 
 - Runtime discovery of SoapySDR hardware, classified as receive-capable,
   transmit-capable or full duplex — no vendor-specific logic outside the
   adapter layer.
+- [Receiver corrections](docs/UI.md#receiver-corrections) in **Devices**.
+  Automatic DC removal defaults on. Enable I/Q balance for mirror images
+  or offset tuning to protect a wanted signal at the centre.
 - Recording stages with configurable frequency, sample rate, bandwidth,
   gains and trigger mode; monitor mode for tuning before committing a
   recording, which then runs until stopped. Auto-capture carves each in-band
@@ -54,7 +58,7 @@ See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot 
   TX loop, with detection paused during each burst so it never re-triggers on
   its own signal.
 - Standalone Repeater program: an in-memory store-and-forward relay. It listens
-  on a channel, buffers the raw IQ of each detected burst (power detector with
+  on a channel, buffers the received IQ of each detected burst (power detector with
   hang time), band-limits it to a configurable capture range, then retransmits
   it once — optionally shifted by a carrier offset — so a weak signal is picked
   up and rebroadcast to reach further. Detected signals (within the capture

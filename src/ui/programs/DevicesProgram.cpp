@@ -3,6 +3,7 @@
 
 #include "sdr/DeviceManager.h"
 #include "ui/components/ScanIndicator.h"
+#include "ui/components/TouchDialogs.h"
 
 #include <QAbstractButton>
 #include <QButtonGroup>
@@ -23,6 +24,9 @@ namespace {
 // former DevicePanel).
 const auto kRxKey = QStringLiteral("devices/rx");
 const auto kTxKey = QStringLiteral("devices/tx");
+const auto kRemoveDc = QStringLiteral("devices/removeDc");
+const auto kBalanceIq = QStringLiteral("devices/balanceIq");
+const auto kOffsetTuning = QStringLiteral("devices/offsetTuning");
 
 QString describeDevice(const DeviceInfo &info)
 {
@@ -54,6 +58,36 @@ DevicesProgram::DevicesProgram(DeviceManager *manager, QWidget *parent)
     Theme::setRole(m_scanButton, "primary");
     m_scanButton->setCursor(Qt::PointingHandCursor);
     root->addWidget(m_scanButton);
+
+    const QSettings settings;
+    m_corrections.removeDc = settings.value(kRemoveDc, m_corrections.removeDc).toBool();
+    m_corrections.balanceIq = settings.value(kBalanceIq, m_corrections.balanceIq).toBool();
+    m_corrections.offsetTuning = settings.value(kOffsetTuning, m_corrections.offsetTuning).toBool();
+    auto *corrections = new QPushButton(this);
+    corrections->setObjectName(QStringLiteral("rxCorrections"));
+    corrections->setCursor(Qt::PointingHandCursor);
+    root->addWidget(corrections);
+    const auto updateSummary = [this, corrections] {
+        QStringList active;
+        if (m_corrections.removeDc)
+            active << tr("DC");
+        if (m_corrections.balanceIq)
+            active << tr("IQ");
+        if (m_corrections.offsetTuning)
+            active << tr("SHIFT");
+        corrections->setText(tr("RX CORRECTIONS   /   %1").arg(
+            active.isEmpty() ? tr("OFF") : active.join(QLatin1String(" + "))));
+    };
+    updateSummary();
+    connect(corrections, &QPushButton::clicked, this, [this, updateSummary] {
+        if (!TouchDialogs::editRxCorrections(this, m_corrections))
+            return;
+        QSettings prefs;
+        prefs.setValue(kRemoveDc, m_corrections.removeDc);
+        prefs.setValue(kBalanceIq, m_corrections.balanceIq);
+        prefs.setValue(kOffsetTuning, m_corrections.offsetTuning);
+        updateSummary();
+    });
 
     // Scrollable RX / TX lists.
     m_scroll->setWidgetResizable(true);

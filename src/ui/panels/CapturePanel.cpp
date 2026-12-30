@@ -67,7 +67,7 @@ CapturePanel::CapturePanel(QWidget *parent)
     m_hangTime->setRange(50.0, 5000.0);
     m_hangTime->setDecimals(0);
     m_hangTime->setSingleStep(50.0);
-    m_hangTime->setValue(600.0);
+    m_hangTime->setValue(kDefaultHangMs);
     m_hangTime->setSuffix(tr(" ms"));
 
     Theme::setRole(m_replayMode, "warning");

@@ -36,6 +36,9 @@ QJsonObject RecordingMetadata::toJson() const
         {QStringLiteral("sampleRateHz"), sampleRateHz},
         {QStringLiteral("bandwidthHz"), bandwidthHz},
         {QStringLiteral("rxGainDb"), rxGainDb},
+        {QStringLiteral("dcRemoved"), dcRemoved},
+        {QStringLiteral("iqBalanced"), iqBalanced},
+        {QStringLiteral("rxOffsetHz"), rxOffsetHz},
         {QStringLiteral("txGainDb"),
          txGainDb ? QJsonValue(*txGainDb) : QJsonValue()},
         {QStringLiteral("startedUtc"), startedUtc.toString(Qt::ISODate)},
@@ -63,6 +66,9 @@ RecordingMetadata RecordingMetadata::fromJson(const QJsonObject &obj)
     m.sampleRateHz = obj[QStringLiteral("sampleRateHz")].toDouble();
     m.bandwidthHz = obj[QStringLiteral("bandwidthHz")].toDouble();
     m.rxGainDb = obj[QStringLiteral("rxGainDb")].toDouble();
+    m.dcRemoved = obj[QStringLiteral("dcRemoved")].toBool();
+    m.iqBalanced = obj[QStringLiteral("iqBalanced")].toBool();
+    m.rxOffsetHz = obj[QStringLiteral("rxOffsetHz")].toDouble();
     if (obj[QStringLiteral("txGainDb")].isDouble())
         m.txGainDb = obj[QStringLiteral("txGainDb")].toDouble();
     m.startedUtc = QDateTime::fromString(

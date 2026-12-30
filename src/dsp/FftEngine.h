@@ -8,12 +8,13 @@ struct fftwf_plan_s;
 
 namespace duality {
 
-// Thin RAII wrapper around one forward complex FFTW plan. Plan creation is
+// Thin RAII wrapper around one unnormalised complex FFTW plan. Plan creation is
 // globally serialized (FFTW requirement); execution is safe concurrently on
 // distinct instances.
 class FftEngine {
 public:
-    explicit FftEngine(int size);
+    enum class Direction { Forward, Inverse };
+    explicit FftEngine(int size, Direction direction = Direction::Forward);
     ~FftEngine();
     FftEngine(const FftEngine &) = delete;
     FftEngine &operator=(const FftEngine &) = delete;

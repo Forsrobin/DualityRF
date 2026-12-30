@@ -1,6 +1,7 @@
 #include "pipeline/RepeaterPipeline.h"
 
 #include "dsp/BandTrimmer.h"
+#include "dsp/RxConditioner.h"
 #include "dsp/SpectrumProcessor.h"
 #include "sdr/IReceiver.h"
 #include "sdr/ITransmitter.h"
@@ -42,7 +43,13 @@ bool RepeaterPipeline::start(std::shared_ptr<ISDRDevice> rxDevice,
     emit errorOccurred(tr("Selected device cannot transmit"));
     return false;
   }
-  if (!rx->configure(config.rxParams)) {
+  const auto hw = receiverTuning(config.rxParams, config.corrections,
+      config.corrections.offsetTuning ? rxDevice->frequencyRange() : Range{});
+  if (!hw) {
+    emit errorOccurred(tr("Invalid RX tuning. Check frequency and offset."));
+    return false;
+  }
+  if (!rx->configure(*hw)) {
     emit errorOccurred(tr("Receiver rejected the stream parameters"));
     return false;
   }
@@ -50,6 +57,7 @@ bool RepeaterPipeline::start(std::shared_ptr<ISDRDevice> rxDevice,
   m_rxDevice = std::move(rxDevice);
   m_txDevice = std::move(txDevice);
   m_config = config;
+  m_rxTuning = *hw;
 
   SpectrumProcessor::Config specCfg;
   m_spectrum->start(specCfg);
@@ -98,12 +106,7 @@ void RepeaterPipeline::workerLoop(std::stop_token st) {
                               Qt::QueuedConnection);
   };
 
-  // (Re)tune and start the receive stream. Called after every retransmission
-  // because the transmit stage retunes a shared full-duplex device.
-  const auto startRx = [&]() -> bool {
-    return rx->configure(m_config.rxParams) && rx->start();
-  };
-  if (!startRx()) {
+  if (!rx->start()) {
     fail(tr("Failed to start the receive stream"));
     return;
   }
@@ -145,6 +148,7 @@ void RepeaterPipeline::workerLoop(std::stop_token st) {
   };
 
   std::vector<Complex> chunk(kChunkSamples);
+  RxConditioner conditioner(m_config.rxParams, m_config.corrections, m_rxTuning);
   std::vector<Complex> capture;
   std::vector<Complex> preRoll;
   bool capturing = false;
@@ -157,6 +161,7 @@ void RepeaterPipeline::workerLoop(std::stop_token st) {
       continue; // timeout/overflow; re-check the stop token
 
     // Feed the live spectrum and compute the chunk's mean power in dBFS.
+    conditioner.process(std::span(chunk.data(), got));
     m_spectrum->buffer()->write(std::span(chunk.data(), got));
     double sumSq = 0.0;
     for (std::size_t i = 0; i < got; ++i)

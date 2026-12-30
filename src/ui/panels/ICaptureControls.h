@@ -11,6 +11,7 @@ namespace duality {
 // CapturePanel (FOB) and CaptureControlPanel (CAPTURE) implement it.
 class ICaptureControls {
 public:
+    static constexpr int kDefaultHangMs = 250;
     virtual ~ICaptureControls() = default;
 
     virtual StreamParams streamParams() const = 0;
