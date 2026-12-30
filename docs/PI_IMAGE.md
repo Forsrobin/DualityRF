@@ -21,7 +21,9 @@ with the V2 controller, HackRF One and RTL-SDR Blog V3. You can boot without the
 
 The console runs as `duality`. Its sessions live in
 `/home/duality/.local/share/duality-rf/Sessions/` on the second partition.
-Use a Linux machine to copy them off the card before reflashing.
+The ext4 filesystem uses 4 KiB blocks so you can also read it on a Linux workstation.
+Copy your sessions off the card before reflashing. Automatic Pi EEPROM updates
+are disabled to keep first-boot changes on the card.
 The image includes wired DHCP and clock synchronisation. The UI starts offline.
 There is no desktop, interactive login password, SSH server or preconfigured Wi-Fi.
 Exiting the app restarts it after three seconds.

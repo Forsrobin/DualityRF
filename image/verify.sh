@@ -24,6 +24,7 @@ mdir -i boot.vfat ::overlays/waveshare35b-v2.dtbo
 mdir -i boot.vfat ::bcm2712-rpi-5-b.dtb
 mdir -i boot.vfat ::kernel_2712.img
 e2fsck -fn root.ext4
+debugfs -R 'stats' root.ext4 | grep -E '^Block size: +4096$'
 debugfs -R 'cat /etc/fstab' root.ext4 | grep -iF "PARTUUID=$id-02"
 debugfs -R 'stat /etc/systemd/system/multi-user.target.wants/dualityrf.service' root.ext4 | grep 'Type: symlink'
 debugfs -R 'cat /usr/local/bin/duality_rf' root.ext4 | cmp - /opt/duality_rf

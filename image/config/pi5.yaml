@@ -13,6 +13,14 @@ image:
   boot_part_size: 256M
   root_part_size: 2048M
 
+# A 4 KiB filesystem can also be mounted on a typical Linux workstation.
+fs:
+  ext4_mkfs_args: "-F -b 4096"
+
+# Keep first boot limited to provisioning the removable SD card.
+rpisec:
+  eepromupd: "n"
+
 deploy:
   compression: none
 
