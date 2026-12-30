@@ -39,6 +39,8 @@ html = html.replace("__ITEMS__", json.dumps(rows)).replace(
 )
 html = html.replace("__ACTIVE_CENTER__", ",".join(map(str, manifest["screen"][:2])))
 html = html.replace("__ACTIVE_SIZE__", ",".join(map(str, manifest["active_size"])))
+html = html.replace("__CARD_CENTER__", json.dumps(manifest["card"]))
+html = html.replace("__CARD_TRAVEL__", str(manifest["card_travel"]))
 height = manifest["height"]
 html = html.replace("__STACKED_MM__", f"{height:.1f}")
 html = html.replace("__POCKET_MM__", f"{height - manifest['base']:.1f}")

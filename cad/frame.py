@@ -18,6 +18,14 @@ import Part
 from layout import (
     pi_x,
     pi_y,
+    sd_x,
+    sd_mouth,
+    sd_w,
+    sd_l,
+    sd_t,
+    sd_tail,
+    sd_travel,
+    sd_window,
     post_height,
     guard_drop,
     pi_stack,
@@ -35,6 +43,12 @@ from layout import (
     ant_y,
     rtl_x,
     rtl_y,
+    rtl_size,
+    rtl_radius,
+    rtl_leaf_profile,
+    rtl_end_gap,
+    rtl_preload,
+    rtl_springs,
     elbow_x,
     elbow_y,
     hinge,
@@ -84,8 +98,7 @@ power_size = (
     40.0,
     22.0,
 )  # Geekworm PCB without its stand. Include fan clearance.
-rtl_size = (13.5, 71.0, 27.0)  # upright, connector faces at ±Y
-rtl_space = (rtl_size[0] + 1.0, rtl_size[1] + 1.0, post_height)
+rtl_space = (rtl_size[0] + 1.0, rtl_size[1] + 2 * rtl_end_gap, post_height)
 # Drill pilots for plastic threads. Measure a printed gauge before adapting to inserts.
 radio_pilot = 2.5
 top_pilot = 2.1
@@ -96,6 +109,7 @@ radio_seat = radio_z + radio_t + radio_riser
 top_z = radio_seat + radio_size[2] + 0.2
 tray_z = top_z + top_t
 board_seat = tray_z + board_riser
+sd_z = board_seat - 0.18 - sd_t
 hat_seat = board_seat + 18.0
 glass_z = board_seat + pi_stack
 guard_z = tray_z + rtl_space[2]
@@ -427,13 +441,41 @@ def check_pen(grip=pen_grip):
     assert contact.BoundBox.YMin >= -68.5 and contact.BoundBox.YMax <= -63.5
 
 
-def compute_deck(grip=pen_grip):
+def rtl_profile(y, length):
+    """V3 extrusion. The top corner is the bearing surface for both clips."""
+    case = box(rtl_x, y, tray_z, rtl_size[0], length, rtl_size[2])
+    return case.makeFillet(
+        rtl_radius, [e for e in case.Edges if abs(e.tangentAt(0).y) > 0.999]
+    )
+
+
+def rtl_leaf(y, flex=0.0):
+    """Replace a vent rib with a ramped spring. Positive flex opens the jaw."""
+    side = rtl_x - rtl_size[0] / 2
+    profile = rtl_leaf_profile(flex)
+    return prism([(side + x, y - 2.5, tray_z + z) for x, z in profile], (0, 5, 0))
+
+
+def rtl_stop(y):
+    """Fixed pads opposite the two clips centre the V3 on its connectors."""
+    x = rtl_x + rtl_size[0] / 2
+    h = post_height
+    return prism(
+        [
+            (x + dx, y - 2.5, tray_z + z)
+            for dx, z in [(0, 4), (0, h - 1), (0.5, h - 0.5), (0.5, 4)]
+        ],
+        (0, 5, 0),
+    )
+
+
+def compute_deck(grip=pen_grip, rtl_flex=0.0):
     # Add a two-sided cage along the GPIO edge. End ledges retain the dongle
     # without crossing the connector centreline. The guard keeps it captive.
     w, length, h = rtl_space
     right = rtl_x + w / 2 + 1.4
     left = -X
-    cage = box((right + left) / 2, rtl_y, tray_z, right - left, length + 4.0, h)
+    cage = box((right + left) / 2, rtl_y, tray_z, right - left, 76.0, h)
     shell = [cage, pen_holder(grip)] + posts(tray_z, h)
     for x, y in pi_holes:
         shell.append(hole(x, y, tray_z, 5.8, board_riser))
@@ -453,7 +495,7 @@ def compute_deck(grip=pen_grip):
         )
     cuts += [
         box(rtl_x, rtl_y, tray_z, w, length, h + 1),
-        box(rtl_x, rtl_y, tray_z + 2.0, 12.4, length + 6.0, h + 1),
+        box(rtl_x, rtl_y, tray_z + 3.8, 12.4, length + 6.0, h + 1),
     ]
     # Open-topped, tapered ventilation slots print vertically with no support.
     for i in range(5):
@@ -466,9 +508,14 @@ def compute_deck(grip=pen_grip):
             (cy + 4.0, guard_z + 1),
         ]
         cuts.append(prism([(left - 1, y, z) for y, z in pts], (right - left + 2, 0, 0)))
-    for i in range(6):
+    for y in rtl_springs:
+        cuts.append(box(left + 3, y, tray_z + 4, 8, 6, h))
+    # The card window replaces the nearest pair of vents on each board.
+    # Preserve the centre spine outside the opening and both rows of risers.
+    cuts.append(polygon(sd_window, top_z - 1, top_t + 2))
+    for i in range(1, 6):
         cuts.extend(louvers(-12 + i * 11.8, pi_x, 6, 19, 4.0, top_z - 1, top_t + 2))
-    for i in range(3):
+    for i in range(2):
         cuts.extend(
             louvers(-63 + i * 10.4, power_x, 5.2, 19, 3.6, top_z - 1, top_t + 2)
         )
@@ -476,11 +523,10 @@ def compute_deck(grip=pen_grip):
         cuts.append(
             chamfered(rtl_x, rtl_y - 24 + 16 * i, top_z - 1, 8, 10, top_t + 2, 1.5)
         )
-    # Open cable passages between the power module and the Pi, across the
-    # underside of the deck. Verify clearance from the HackRF before routing.
-    for x in (-2.0, 18.0):
-        cuts.append(chamfered(x, -22.8, top_z - 1, 16.0, 5.2, top_t + 2, 1.4))
-    return drill(subtract(part, cuts))
+    return join(
+        drill(subtract(part, cuts)),
+        [piece for y in rtl_springs for piece in (rtl_leaf(y, rtl_flex), rtl_stop(y))],
+    )
 
 
 # A through-cut stencil with open counters so there are no loose islands.
@@ -657,6 +703,56 @@ def gauge():
     )
 
 
+def rtl_gauge(deck):
+    """Crop the actual vented bay, including the end stops and both springs."""
+    right = rtl_x + rtl_space[0] / 2 + 1.4
+    return deck.common(
+        box((right - X) / 2, rtl_y, top_z, right + X, 76, top_t + post_height)
+    )
+
+
+def check_rtl(deck, case):
+    # Only the two cam faces should interfere at rest. Test a seated receiver
+    # with deflected clips and the entire vertical insertion path with them open.
+    contacts = sorted(deck.common(case).Solids, key=lambda a: a.CenterOfMass.y)
+    for y, patch in zip(rtl_springs, contacts, strict=True):
+        assert abs(patch.CenterOfMass.y - y) < 1e-5
+        assert patch.BoundBox.ZMin > tray_z + rtl_size[2] - rtl_radius
+        leaf = rtl_leaf(y, rtl_preload)
+        assert leaf.common(case).Volume < 1e-5 and leaf.distToShape(case)[0] < 1e-5
+    seated = compute_deck(rtl_flex=rtl_preload)
+    assert seated.common(case).Volume < 1e-5
+    assert guard_z - case.BoundBox.ZMax >= 0.5 - 1e-6
+    opened = compute_deck(rtl_flex=1.3)
+    sweep = box(rtl_x, rtl_y, tray_z, rtl_size[0], rtl_size[1], 2 * post_height)
+    assert opened.common(sweep).Volume < 1e-5
+    assert opened.optimalBoundingBox(False).XMin >= -X - 1e-5
+    for d in (-1, 1):
+        shifted = case.copy()
+        shifted.translate(V(0, d * (rtl_end_gap + 0.05), 0))
+        assert seated.common(shifted).Volume > 0
+
+
+def card_paths():
+    # With the deck lifted, slide toward the Geekworm board, then down through
+    # the floor. Keep the centre accessible to a fingertip or nail throughout.
+    withdrawn = sd_tail - sd_travel
+    assert withdrawn + sd_l < sd_mouth
+    slide = box(
+        sd_x, withdrawn + (sd_l + sd_travel) / 2, sd_z, sd_w, sd_l + sd_travel, sd_t
+    )
+    drop = box(
+        sd_x,
+        withdrawn + sd_l / 2,
+        top_z - 1,
+        sd_w + 2,
+        sd_l + 2,
+        sd_z + sd_t - top_z + 1,
+    )
+    reach = box(sd_x, sd_mouth - 9.5, top_z - 1, 17, 18, sd_z - top_z + 1)
+    return slide, drop, reach
+
+
 def references():
     """Conservative fit blocks for the validation pass. Never exported as printable parts."""
     return {
@@ -668,7 +764,7 @@ def references():
         "LCD": box(
             lcd_x, lcd_y, hat_seat + 1.6, rim_w, rim_l, glass_z - hat_seat - 1.6
         ),
-        "RTL": box(rtl_x, rtl_y, tray_z, *rtl_size),
+        "RTL": rtl_profile(rtl_y, rtl_size[1]),
     }
 
 
@@ -742,8 +838,11 @@ def validate(parts):
     assert surround.distToShape(solids["HAT PCB"])[0] >= 0.5
     # Four corner pillars and the cage must sit in exactly the same plane.
     deck = parts["02_Deck_V3"]
+    for path in card_paths():
+        for name in ("02_Deck_V3", "Pi5", "Power"):
+            assert solids[name].common(path).Volume < 1e-5, name
+    check_rtl(deck, solids["RTL"])
     assert abs(deck.optimalBoundingBox(False).ZMax - guard_z) < 1e-5
-    assert guard_z - solids["RTL"].BoundBox.ZMax >= 0.5 - 1e-6
     for x, y in corners:
         seat = hole(x, y, guard_z - 0.2, 5.6, 0.2).cut(hole(x, y, guard_z - 1, 3.5, 2))
         assert seat.cut(deck).Volume < 1e-5
@@ -765,6 +864,8 @@ def validate(parts):
     web = top_z - radio_z - 2 * socket_depth
     assert height + 2 * washer_t - 2 * screw_length > web + 2 * 0.4
     for (n1, a), (n2, b) in combinations(solids.items(), 2):
+        if {n1, n2} == {"02_Deck_V3", "RTL"}:
+            continue  # check_rtl accounts for the two flexible contacts
         if a.BoundBox.intersect(b.BoundBox):
             vol = a.common(b).Volume
             assert abs(vol) < 1e-5, (n1, n2, vol)
@@ -824,10 +925,10 @@ def export_plate(out, filename, names):
     App.closeDocument(batch.Name)
 
 
-def frame():
+def frame(rtl_flex=0.0):
     return {
         "01_HackRF_base": radio_sled(),
-        "02_Deck_V3": compute_deck(),
+        "02_Deck_V3": compute_deck(rtl_flex=rtl_flex),
         "03_Guard": guard(),
         "04_Optional_cradle": bank_cradle(),
     }
@@ -845,6 +946,7 @@ def export(out):
     export_stl("06_Stylus_clip", clip_gauge(light_grip), stls)
     export_stl("07_Pi_spacer", pi_spacer(), stls)
     export_stl("08_Stylus_clip_firm", clip_gauge(), stls)
+    export_stl("10_V3_clip_test", rtl_gauge(parts["02_Deck_V3"]), stls)
     for name, part in parts.items():
         export_stl(name, part, stls)
     # Keep the previously distributed two-mark filename identical to plate B.

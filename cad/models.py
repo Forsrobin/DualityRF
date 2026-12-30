@@ -6,7 +6,7 @@ PYTHONPATH can also emit the reference meshes for render.py and run fit checks.
 
 import sys
 import frame as f
-from layout import view_x, view_y, view_w, view_l
+from layout import view_x, view_y, view_w, view_l, sd_x, sd_tail, sd_travel
 import electronics as e
 import MeshPart
 from pathlib import Path
@@ -169,6 +169,8 @@ def meshes(out, items):
                 "grip": [f.pen_x, f.pen_mouth + f.pen_recess / 2, f.pen_z],
                 "clip_gaps": [f.light_grip, f.pen_grip],
                 "rtl": [f.rtl_x, f.rtl_y, f.tray_z + 13.5],
+                "card": [sd_x, sd_tail, f.sd_z],
+                "card_travel": sd_travel,
                 "base": f.radio_z,
                 "seat": f.radio_seat,
                 "height": f.height,
@@ -207,7 +209,7 @@ def export_views(out):
 
     App = f.App
     out.mkdir(parents=True, exist_ok=True)
-    printables = f.frame()
+    printables = f.frame(f.rtl_preload)
     items = parts(printables)
     for title, offsets in VIEWS.items():
         doc = App.newDocument(title)
@@ -240,6 +242,9 @@ def export_views(out):
         )
         clean_step(out / (title + ".step"))
         App.closeDocument(doc.Name)
+    # Frame-only STEP exports have no receiver. Export the relaxed clips,
+    # exactly as printed. Populated documents above show the seated position.
+    items["Deck"][0] = ("02_Deck_V3", BLACK, f.compute_deck())
     for title in ["Stacked", "Pocket"]:
         doc = App.newDocument(title + "Frame")
         subset = {key: items[key][:1] for key in FRAME if key in VIEWS[title]}
@@ -253,7 +258,7 @@ def export_views(out):
 
 
 if __name__ == "__main__":
-    printables = f.frame()
+    printables = f.frame(f.rtl_preload)
     items = parts(printables)
     verify(items, printables)
     verify(

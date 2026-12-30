@@ -166,7 +166,9 @@ cradle attached. See the [display fit](cad/README.md#display-fit),
 [two-mark stylus grip](cad/README.md#two-mark-spring). Inspect the [populated layers](cad/Views/Guide.jpg)
 or open the [offline 3D viewer](cad/Viewer.html) locally. Check your
 boards and cables with the [1:1 template](cad/Fit-check.pdf) and
-[fit gauge](cad/STL/00_Fit_gauge.stl) before printing the frame.
+[fit gauge](cad/STL/00_Fit_gauge.stl) before printing the frame. The black
+deck includes [microSD access and V3 clips](cad/README.md#compute-deck-access-and-retention).
+Try the [V3 holder sample](cad/STL/10_V3_clip_test.stl) to check retention first.
 
 ## Contributing
 

@@ -337,6 +337,32 @@ elif mode == "Display":
     unit("Display fit", handheld, (0, 0, 0.08), 26)
     camera(1760, 1270, 124, 38, (-5, 24, 46))
     lights()
+elif mode == "Card":
+    # Turn over the loaded deck. Show the card halfway out of its socket.
+    root, groups = unit(
+        "Card access",
+        dict.fromkeys(["Deck", "Pi", "Power", "RTL", "Elbow"], 0),
+        (0, 0, manifest["height"]),
+        17,
+    )
+    root.rotation_euler.y = pi
+    card = next(o for o in groups["Pi"].children if o.name == "microSD")
+    card.location.y -= manifest["card_travel"] * 0.4
+    target = root.location + root.rotation_euler.to_matrix() @ Vector(manifest["card"])
+    camera(1760, 1190, 83, 64, target)
+    lights(target.z)
+    sc.view_settings.exposure = 0.65
+elif mode == "Receiver":
+    root, _ = unit(
+        "Receiver clips",
+        dict.fromkeys(["Deck", "Pi", "Power", "RTL", "Elbow"], 0),
+        angle=74,
+    )
+    centre = Vector(manifest["rtl"]) + Vector((-1.5, 0, 2))
+    target = root.rotation_euler.to_matrix() @ centre
+    camera(1760, 1080, 99, 33, target)
+    lights(target.z)
+    sc.view_settings.exposure = 0.75
 elif mode == "Stylus":
     root, groups = unit(
         "Stylus",

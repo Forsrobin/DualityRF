@@ -62,9 +62,11 @@ const layers=[
  ["04   Battery cradle",["Battery","Cradle"]],["HackRF One",["HackRF"]],
  ["RTL-SDR Blog V3",["RTL"]],["Printed parts",["Cradle","Base","Deck","Guard"]],
  ["Stylus travel",["Deck","Pi","Power","RTL","Elbow","Pen"]],
- ["Antenna routing",["HackRF","RTL","Elbow","Upper","Side"]]
+ ["Antenna routing",["HackRF","RTL","Elbow","Upper","Side"]],
+ ["microSD travel",["Deck","Pi","Power","RTL","Elbow","Pen"]]
 ];
 const stylusView=()=>layer===8;
+const cardView=()=>layer===10;
 let pose='straight';
 const antennas=['straight','bent','off'];
 for(const id of antennas) $(id).onclick=()=>{pose=id;update()};
@@ -88,9 +90,9 @@ function update(){
  $('pocket').setAttribute('aria-pressed',!full);
  [...$('parts').children].forEach((el,i)=>el.setAttribute('aria-pressed',i===layer));
  $('stamp').textContent=layers[layer][0].toUpperCase();
- $('joined').textContent=stylusView()?'Stowed':'Assembled';
- $('apart').textContent=stylusView()?'Withdrawn':'Exploded';
- $('spread').setAttribute('aria-label',stylusView()?'Stylus travel':'Layer separation');
+ $('joined').textContent=cardView()?'Inserted':stylusView()?'Stowed':'Assembled';
+ $('apart').textContent=cardView()?'Removed':stylusView()?'Withdrawn':'Exploded';
+ $('spread').setAttribute('aria-label',cardView()||stylusView()?layers[layer][0]:'Layer separation');
  const single=layer===5||layer===6;
  for(const id of ['joined','spread','apart'])$(id).disabled=single;
  $('amount').textContent=single?'—':$('spread').value+'%';
@@ -102,6 +104,7 @@ function reset(){
  if(layer===9){yaw=.02;pitch=1.32}
  if(layer===0){yaw=.31;pitch=.9}
  if(stylusView())yaw=-.75;
+ if(cardView()){yaw=2.86;pitch=-1.05}
  update();
 }
 layers.forEach(([title],i)=>{
@@ -199,8 +202,13 @@ async function start(){
    // the user lift the board away from the risers or the bank out of its tray.
    const individual={1:{HackRF:68,Upper:68},2:{Pi:85,RTL:85,Power:85,Elbow:85,Side:85},3:{Guard:87},4:{Battery:76}};
    const travel=91;
-   const shift=key=>{
+   const shift=(key,name)=>{
      const k=group(key);
+     if(cardView()){
+       // Slide all the way out of the reader before lifting through the floor.
+       if(name!=='microSD')return [0,0,0];
+       return [0,-__CARD_TRAVEL__*Math.min(1,spread/.65),-13*Math.max(0,(spread-.65)/.35)];
+     }
      if(stylusView())return [0,key==='Pen'?-travel*spread:0,0];
      return [0,0,(individual[layer]?(individual[layer][k]||0):lift[k==='Pen'?'Deck':k])*spread];
    };
@@ -208,8 +216,8 @@ async function start(){
    // empty space in the corners of a single, axis-aligned assembly box.
    const cs=Math.cos(yaw),sn=Math.sin(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
    let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity;
-   for(const [key,,,,,low,high] of set){
-     const delta=shift(key);
+   for(const [key,name,,,,low,high] of set){
+     const delta=shift(key,name);
      const mid=low.map((v,j)=>(v+high[j])/2+delta[j]);
      const half=low.map((v,j)=>(high[j]-v)/2);
      if(key==='Pen'&&stylusView()){
@@ -223,15 +231,16 @@ async function start(){
      left=Math.min(left,x-dx);right=Math.max(right,x+dx);
      bottom=Math.min(bottom,y-dy);top=Math.max(top,y+dy);
    }
+   if(cardView()){left=-35;right=35;bottom=-30;top=30}
    const ratio=1.86*zoom*Math.min(w/(right-left),h/(top-bottom));
-   gl.uniform3f(loc.center,0,0,0);
+   gl.uniform3fv(loc.center,cardView()?__CARD_CENTER__:[0,0,0]);
    gl.uniform4f(loc.rot,cs,sn,cp,sp);
    gl.uniform2f(loc.scale,ratio/w,ratio/h);
    gl.uniform2f(loc.pan,pan[0]-(left+right)*ratio/(2*w),pan[1]-(bottom+top)*ratio/(2*h));
    for(const [key,name,color,first,count] of set){
      gl.uniform3fv(loc.color,color.slice(1).match(/../g).map(s=>parseInt(s,16)/255));
      gl.uniform1i(loc.lcd,name==='Touch glass');
-     gl.uniform3f(loc.shift,...shift(key));
+     gl.uniform3f(loc.shift,...shift(key,name));
      gl.drawArrays(gl.TRIANGLES,first,count);
    }
  };

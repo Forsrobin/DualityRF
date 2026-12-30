@@ -24,6 +24,19 @@ from layout import (
     ant_y,
     rtl_x,
     rtl_y,
+    rtl_size,
+    rtl_springs,
+    rtl_end_gap,
+    rtl_radius,
+    rtl_preload,
+    rtl_leaf_profile,
+    sd_x,
+    sd_mouth,
+    sd_tail,
+    sd_w,
+    sd_l,
+    sd_travel,
+    sd_window,
     elbow_x,
     elbow_y,
     hinge,
@@ -153,15 +166,26 @@ text(164, 108, "49 × 58 hole pitch", 3.4, ink, 0, True)
 text(164, 113, "56 × 85 board", 3.4, ink, 0, True)
 text(164, 127, "3.5″ LCD HAT", 3.65, green, 1, True)
 text(164, 133, f"{window_w:g} × {window_l:g} opening", 3.4, ink, 0, True)
+c.new_path()
+for x, y in sd_window:
+    c.line_to(156 + x, yc - y)
+c.close_path()
+c.set_source_rgb(*green)
+c.set_line_width(0.28)
+c.stroke()
+text(156 + sd_x, 146, "microSD", 3.1, green, 1, True)
+text(156 + sd_x, 163, "ACCESS", 2.8, green, 1, True)
 text(164, 177, "Geekworm   /   55 × 40", 3.75, accent, 1, True)
 text(164, 183, "49 × 33.1 nominal pitch", 3.1, ink, 0, True)
 text(164, 188, "2.2 travel per slot", 3.1, ink, 0, True)
-outline(156 - 29.2, yc - 29, 14.5, 72, green, True)
+outline(156 + rtl_x, yc - rtl_y, 14.5, rtl_size[1] + 2 * rtl_end_gap, green, True)
+for y in rtl_springs:
+    line(156 + rtl_x - 9, yc - y - 2.5, 156 + rtl_x - 9, yc - y + 2.5, accent, 2)
 c.save()
 c.translate(156 - 29.2, yc - 29)
 c.rotate(-pi / 2)
 text(0, -1, "RTL-SDR V3   /   UPRIGHT", 3.1, green, 1, True)
-text(0, 4, "14.5 × 72 clear pocket", 2.8, ink, 0, True)
+text(0, 4, "Two side clips   /   see page 5", 2.8, ink, 0, True)
 c.restore()
 text(126.8, 62.8, "USB", 2.8, muted, 1, True)
 text(126.8, 143.5, "SMA", 2.8, muted, 1, True)
@@ -659,5 +683,115 @@ text(
     282,
     "Check the ribbon and leads before closing. If the panel binds or touch input sticks, remove the guard and check the fit.",
     3.15,
+)
+c.show_page()
+text(12, 18, "DUALITY RF", 7.5, ink, 1)
+text(65, 18, "V2.2", 7.5, accent, 1)
+text(122, 18, "COMPUTE DECK    /    DETAIL    /    MM", 3.5, muted, 1)
+line(12, 22, 198, 22, ink, 0.55)
+text(
+    12,
+    34,
+    "01   /   RTL-SDR V3     •     CROSS SECTION AT A CLIP    /    3×",
+    4,
+    accent,
+    1,
+)
+
+# Cut through a flexing rib. The solid profile uses the seated displacement.
+ox, oy, k = 36, 132, 3
+w, length, h = rtl_size
+panel(4.7, post_height + 1.1, 21.4, 2.2, violet, accent)
+panel(4.7, -1.1, 21.4, 2.2, charcoal)
+panel(-3.25, 2, 5.5, 4, charcoal)
+panel(w + 1.2, post_height / 2, 1.4, post_height, charcoal)
+panel(w + 0.25, (post_height + 3) / 2, 0.5, post_height - 5, charcoal)
+r = rtl_radius
+for x, z, a in [(w - r, h - r, -pi / 2), (w - r, r, 0), (r, r, pi / 2), (r, h - r, pi)]:
+    c.arc(*plan(x, z), k * r, a, a + pi / 2)
+c.close_path()
+c.set_source_rgb(*ice)
+c.fill_preserve()
+c.set_source_rgb(*green)
+c.stroke()
+for x, z in rtl_leaf_profile(rtl_preload):
+    c.line_to(*plan(x, z))
+c.close_path()
+c.set_source_rgb(*charcoal)
+c.fill()
+trace([(4.3, h - 2.7), (6.6, h - 5), (6.6, h - 3.5)], green, 0.7)
+trace([(6.6, h - 5), (5.1, h - 5)], green, 0.7)
+label(w / 2, 14, "V3", 5, green)
+label(w / 2, 11.6, f"{w:g} × {h:g}", 3.4, green)
+note(
+    94,
+    51,
+    "TRY SAMPLE 10 FIRST",
+    [
+        "Print the cropped holder in the same orientation",
+        "and material as deck B. Lower the receiver straight",
+        "in, with the two flexible ribs on the outside.",
+        "Each ramp presses the case down and toward the Pi.",
+    ],
+    green,
+)
+note(
+    94,
+    86,
+    "CHECK THE REAL CASE",
+    [
+        f"The model assumes {rtl_preload:g} mm of sideways flex when",
+        f"the V3 is seated and {rtl_end_gap:g} mm free at each end.",
+        f"The {rtl_radius:g} mm corner radius is an estimate. Check both",
+        "clips return, the case sits flat and the cables fit.",
+        "Ease the clips outward to release. Lift by the case.",
+        "Stop if a clip binds, cracks or turns white.",
+    ],
+    accent,
+)
+line(12, 149, 198, 149, muted, 0.25)
+text(12, 160, "02   /   microSD     •     UNDERSIDE OF DECK B    /    2×", 4, accent, 1)
+for ox, travel, title in [(56, 0, "SEATED"), (154, sd_travel, "CLEAR OF SOCKET")]:
+    oy, k = 167, 2
+    text(ox, 172, title, 3.35, green, 1, True)
+    c.save()
+    c.new_path()
+    for x, y in sd_window:
+        c.line_to(*plan(sd_x - x, y))
+    c.close_path()
+    aperture = c.copy_path()
+    c.clip()
+    panel(0, -9.75, 38, 19.5, ice, green)
+    panel(0, -36, 38, 20, pale, violet)
+    panel(0, sd_tail + sd_l / 2 - travel, sd_w, sd_l, (0.90, 0.39, 0.32))
+    panel(0, sd_mouth + 5.7, 11.95, 11.4, steel)
+    label(0, sd_mouth + 5.1, "SLOT", 2.8, white)
+    c.restore()
+    c.new_path()
+    c.append_path(aperture)
+    c.set_source_rgb(*ink)
+    c.set_line_width(0.5)
+    c.stroke()
+line(98, 212, 112, 212, green, 0.75)
+for y in (209, 215):
+    line(109, y, 112, 212, green, 0.75)
+text(
+    12,
+    258,
+    "Power down, unplug and remove the four upper screws. Lift the deck off the base with the Pi attached.",
+    3.45,
+)
+text(
+    12,
+    265,
+    "Turn it over. Slide the card flat toward the power board, then lift it out through the opening. Keep cables clear.",
+    3.45,
+)
+text(
+    12,
+    278,
+    "These views are enlarged. Use the actual-size outlines on page 1 to check your hardware.",
+    3.2,
+    muted,
 )
 out.finish()

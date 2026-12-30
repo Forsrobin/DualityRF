@@ -6,7 +6,22 @@ positions are shared by the engineering views and the display renderer.
 
 from math import sin, cos, pi
 import Part
-from layout import glass_w, glass_l, hat_w, hat_l, rim_w, rim_l, lcd_x, lcd_y
+from layout import (
+    glass_w,
+    glass_l,
+    hat_w,
+    hat_l,
+    rim_w,
+    rim_l,
+    lcd_x,
+    lcd_y,
+    sd_x,
+    sd_mouth,
+    sd_tail,
+    sd_l,
+    sd_w,
+    sd_t,
+)
 from frame import (
     hat_seat,
     glass_z,
@@ -16,6 +31,9 @@ from frame import (
     subtract,
     rtl_x,
     rtl_y,
+    rtl_profile,
+    sd_z,
+    card_paths,
     tray_z,
     board_seat,
     pi_x,
@@ -74,11 +92,8 @@ def rtl_v3():
     x, y, z = rtl_x, rtl_y, tray_z
     along = V(0, 1, 0)
 
-    def profile(cy, length, r):
-        return fillet(box(x, cy, z, 13.5, length, 27), along, r)
-
-    yield "Black anodised extrusion", "#262b31", profile(y, 68, 2.1)
-    yield "End plates", "#373e46", group(profile(y + s * 34.5, 1, 2.1) for s in (-1, 1))
+    yield "Black anodised extrusion", "#262b31", rtl_profile(y, 68)
+    yield "End plates", "#373e46", group(rtl_profile(y + s * 34.5, 1) for s in (-1, 1))
     caps = []
     for s in (-1, 1):
         for side in (-1, 1):
@@ -219,7 +234,15 @@ def pi5():
             for i in range(7)
         ),
     )
-    yield "Card reader", STEEL, box(x, y - 35, board_seat - 1.6, 13, 14, 1.6)
+    # Simplified Pi 5 underside reader envelope from the official STEP.
+    reader = box(sd_x, sd_mouth + 5.7, board_seat - 1.45, 11.95, 11.4, 1.45)
+    channel = box(sd_x, sd_mouth + 5.15, sd_z - 0.06, sd_w + 0.3, 12.3, sd_t + 0.12)
+    reader = reader.cut(channel)
+    for path in card_paths():
+        assert path.common(reader).Volume < 1e-5
+    yield "Card reader", STEEL, reader
+    card = rounded(sd_x, sd_tail + sd_l / 2, sd_z, sd_w, sd_l, sd_t, 0.55)
+    yield "microSD", "#db5147", card
 
 
 def geekworm():
