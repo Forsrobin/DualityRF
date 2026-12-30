@@ -1,6 +1,6 @@
 {
   "name": "dualityrf",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "description": "Tooling for DualityRF: Conventional Commit enforcement (Husky + commitlint).",
   "scripts": {
