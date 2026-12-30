@@ -1,7 +1,9 @@
 #include "ui/components/ToastManager.h"
+#include "ui/components/Motion.h"
 
 #include <QEvent>
 #include <QLabel>
+#include <QPropertyAnimation>
 #include <QStatusBar>
 #include <QTimer>
 #include <QWidget>
@@ -23,23 +25,25 @@ void ToastManager::show(const QString &message, int durationMs)
 
     auto *toast = new QLabel(message, m_host);
     toast->setObjectName(QStringLiteral("toast"));
-    toast->setStyleSheet(QStringLiteral(
-        "#toast { background:#000000; color:#ffffff; border:1px solid #ffffff; "
-        "padding:6px 10px; }"));
+    toast->setAttribute(Qt::WA_TransparentForMouseEvents);
+    toast->setTextFormat(Qt::PlainText);
     toast->setWordWrap(true);
     toast->setMaximumWidth(m_host->width() - 16);
     toast->adjustSize();
     toast->show();
     toast->raise();
+    // Limit overlay work during a burst of events. The guarded pointer also
+    // handles eviction before the expiry timer fires.
+    if (m_toasts.size() >= 3)
+        delete m_toasts.takeFirst().data();
     m_toasts.append(toast);
     reposition();
-
-    // Context object is `this`, so a pending timer is cancelled if the manager
-    // (and its host) go away first.
-    QTimer::singleShot(durationMs, this, [this, toast] {
-        m_toasts.removeAll(toast);
-        if (toast)
-            toast->deleteLater();
+    Motion::slideIn(toast, 10);
+    QTimer::singleShot(durationMs, this, [this, label = QPointer<QLabel>(toast)] {
+        if (!label)
+            return;
+        m_toasts.removeAll(label);
+        label->deleteLater();
         reposition();
     });
 }
@@ -70,6 +74,9 @@ void ToastManager::reposition()
         QLabel *toast = m_toasts[i];
         if (!toast)
             continue;
+        // An earlier entrance animation may still be targeting the bottom slot.
+        for (auto *motion : toast->findChildren<QPropertyAnimation *>())
+            motion->stop();
         y -= toast->height();
         toast->move(m_host->width() - toast->width() - margin, y);
         toast->raise();

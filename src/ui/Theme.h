@@ -1,25 +1,40 @@
 #pragma once
 
-#include <QRgb>
+#include <QColor>
+#include <QFont>
 
 class QApplication;
+class QWidget;
 
-namespace duality {
+namespace duality::Theme {
 
-// Application-wide monochrome style: black background, white foreground,
-// square corners, touch-friendly hit targets. The only color in the app is
-// produced by spectrumColor() inside the plot widgets.
-namespace Theme {
+// Shared ink, metal, signal and warning colors for QSS and custom painters.
+inline const QColor base("#111117");
+inline const QColor panel("#24242e");
+inline const QColor edge("#494957");
+inline const QColor paper("#f3f0fa");
+inline const QColor muted("#b6b4c3");
+inline const QColor accent("#c396ff");
+inline const QColor selection("#37284e");
+inline const QColor pressed("#593d78");
+inline const QColor rx("#75dec4");
+inline const QColor tx("#ff795e");
+inline const QColor scope("#0b0c14");
 
-// Installs the application stylesheet. In compact mode (small screens such as
-// the 480x320 panel) every metric — fonts, padding, hit targets — is scaled
-// down so the full UI fits. Safe to call again at runtime to switch modes.
-void apply(QApplication &app, bool compact = false);
+inline QColor faded(QColor color, int alpha)
+{
+    color.setAlpha(alpha);
+    return color;
+}
 
-// Intensity colormap for spectrum visualizations; t in [0,1].
+QFont display(int px);
+QFont mono(int px);
+void apply(QApplication &app);
+void setRole(QWidget *widget, const char *role);
+
 QRgb spectrumColor(float t);
-
-// Shared dB display range for all plots.
+inline constexpr int kDisplayWidth = 320;
+inline constexpr int kDisplayHeight = 480;
 inline constexpr float kMinDb = -110.0f;
 inline constexpr float kMaxDb = 0.0f;
 
@@ -28,6 +43,4 @@ inline float normalizeDb(float db)
     return (db - kMinDb) / (kMaxDb - kMinDb);
 }
 
-} // namespace Theme
-
-} // namespace duality
+} // namespace duality::Theme

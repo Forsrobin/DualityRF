@@ -1,18 +1,17 @@
 #include "ui/programs/JamProgram.h"
 
 #include "ui/components/HazardButton.h"
+#include "ui/components/TouchDialogs.h"
+#include "ui/panels/ProgramLayout.h"
 #include "ui/widgets/SpectrumWidget.h"
 #include "ui/widgets/WaterfallWidget.h"
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
-#include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QScrollArea>
-#include <QVBoxLayout>
 
 #include <array>
 
@@ -106,29 +105,9 @@ JamProgram::JamProgram(QWidget *parent)
   form->addRow(tr("Bandwidth"), m_bandwidth);
   form->addRow(tr("File"), fileRow);
 
-  auto *scroll = new QScrollArea(this);
-  scroll->setWidget(m_controls);
-  scroll->setWidgetResizable(true);
-  scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-
   m_startButton->setText(tr("START"));
-  m_startButton->setCheckable(true);
-  // Always striped so it reads as a transmit trigger, running or not.
-  m_startButton->setAlwaysHazard(true);
+  ProgramLayout::dualPlot(this, m_controls, m_startButton, m_spectrum, m_waterfall);
 
-  m_spectrum->setMinimumHeight(64);
-  m_waterfall->setMinimumHeight(64);
-
-  // Controls on top, the hazard button pinned right above the always-visible
-  // FFT + waterfall stack.
-  auto *layout = new QVBoxLayout(this);
-  layout->setContentsMargins(0, 0, 0, 0);
-  layout->setSpacing(0);
-  layout->addWidget(scroll, 1);
-  layout->addWidget(m_startButton);
-  layout->addWidget(m_spectrum, 1);
-  layout->addWidget(m_waterfall, 1);
 
   // Preset fills the fields; any edit redraws the affected-band overlay.
   connect(m_preset, &QComboBox::currentIndexChanged, this,
@@ -167,9 +146,7 @@ void JamProgram::onTypeChanged() {
 }
 
 void JamProgram::browseFile() {
-  const QString path = QFileDialog::getOpenFileName(
-      this, tr("Select IQ waveform"), QString(),
-      tr("IQ files (*.iq *.C16 *.c16 *.cf32);;All files (*)"));
+  const QString path = TouchDialogs::chooseIqFile(this, m_filePath->text());
   if (!path.isEmpty())
     m_filePath->setText(path);
 }

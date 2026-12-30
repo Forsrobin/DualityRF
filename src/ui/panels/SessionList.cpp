@@ -1,94 +1,81 @@
 #include "ui/panels/SessionList.h"
 
 #include "storage/Session.h"
+#include "ui/Theme.h"
+#include "ui/components/Artwork.h"
 
-#include <QColor>
-#include <QFont>
+#include <QLabel>
 #include <QListWidget>
-#include <QSize>
+#include <QScroller>
 #include <QVBoxLayout>
 
 namespace duality {
 
-namespace {
-constexpr int kDirRole = Qt::UserRole;
-} // namespace
-
 SessionList::SessionList(SessionStore *store, QWidget *parent)
-    : QWidget(parent)
-    , m_store(store)
-    , m_list(new QListWidget(this))
+    : QWidget(parent), m_store(store), m_list(new QListWidget(this)),
+      m_empty(new QWidget(this))
 {
     m_list->setSelectionMode(QAbstractItemView::NoSelection);
-    m_list->setUniformItemSizes(false);
-    m_list->setWordWrap(true);
     m_list->setCursor(Qt::PointingHandCursor);
-    // Alternating rows (a slightly brighter black) make each session easier to
-    // separate at a glance.
     m_list->setAlternatingRowColors(true);
-    m_list->setStyleSheet(QStringLiteral(
-        "QListWidget { background:#000000; alternate-background-color:#151515; }"
-        "QListWidget::item { padding:4px 6px; }"));
+    m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    QScroller::grabGesture(m_list->viewport(), QScroller::TouchGesture);
+
+    auto *empty = new QVBoxLayout(m_empty);
+    auto *icon = new QLabel(m_empty);
+    icon->setPixmap(Art::icon(Art::Glyph::Sessions, 44, Theme::accent));
+    auto *title = new QLabel(tr("No sessions yet"), m_empty);
+    auto *hint = new QLabel(tr("New recordings will appear here."), m_empty);
+    Theme::setRole(title, "title");
+    Theme::setRole(hint, "muted");
+    empty->addStretch();
+    for (auto *label : {icon, title, hint})
+        empty->addWidget(label, 0, Qt::AlignHCenter);
+    empty->addStretch();
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(m_list);
+    layout->addWidget(m_empty);
+    connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+        emit sessionActivated(item->data(Qt::UserRole).toString());
+    });
+}
 
-    // A tap opens the management program on that session.
-    connect(m_list, &QListWidget::itemClicked, this,
-            [this](QListWidgetItem *item) {
-                const QString dir = item->data(kDirRole).toString();
-                if (!dir.isEmpty())
-                    emit sessionActivated(dir);
-            });
-
+void SessionList::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
     refresh();
 }
 
 void SessionList::refresh()
 {
+    // Hidden lists refresh on reveal instead of reading every metadata file
+    // three times at startup and after every recorded segment.
+    if (!isVisible())
+        return;
     m_list->clear();
-
-    const QStringList dirs = m_store->listSessionDirs(); // newest first
-    for (int i = 0; i < dirs.size(); ++i) {
-        auto session = Session::load(dirs[i]);
+    const auto dirs = m_store->listSessionDirs();
+    for (const QString &dir : dirs) {
+        auto session = Session::load(dir);
         if (!session)
             continue;
-
-        const int recordings = session->recordings().size();
-        const QString created =
-            session->created().toLocalTime().toString(
-                QStringLiteral("yyyy-MM-dd HH:mm"));
-        QString title = session->name();
-        const bool newest = (i == 0);
+        const int count = session->recordings().size();
+        const auto created = session->created().toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+        const bool newest = m_list->count() == 0;
+        const QString details = count == 1 ? tr("1 recording") : tr("%1 recordings").arg(count);
+        auto *item = new QListWidgetItem(
+            session->name() + "\n" + details + "   ·   " + created + (newest ? tr("   ·   Latest") : QString()),
+            m_list);
+        item->setData(Qt::UserRole, dir);
+        item->setSizeHint(QSize(0, m_list->fontMetrics().height() * 2 + 18));
         if (newest)
-            title += QStringLiteral("    ★ NEWEST");
-        const QString countText = QString::number(recordings) +
-                                  (recordings == 1 ? tr(" recording")
-                                                   : tr(" recordings"));
-        const QString subtitle =
-            countText + QStringLiteral("  ·  ") + created;
-
-        auto *item = new QListWidgetItem(title + QStringLiteral("\n") + subtitle,
-                                         m_list);
-        item->setData(kDirRole, session->dir());
-        item->setToolTip(tr("Open in Sessions"));
-        // Reserve two text lines so the count/date subtitle is never clipped.
-        const int lineH = m_list->fontMetrics().height();
-        item->setSizeHint(QSize(0, lineH * 2 + 16));
-        if (newest) {
-            QFont font = item->font();
-            font.setBold(true);
-            item->setFont(font);
-            item->setForeground(QColor(QStringLiteral("#7CFC98")));
-        }
+            item->setForeground(Theme::rx);
     }
-
-    if (m_list->count() == 0) {
-        auto *empty = new QListWidgetItem(tr("No sessions yet"), m_list);
-        empty->setFlags(Qt::NoItemFlags);
-        empty->setForeground(QColor(QStringLiteral("#888888")));
-    }
+    m_empty->setVisible(!m_list->count());
+    m_list->setVisible(m_list->count() > 0);
+    emit sessionsAvailable(m_list->count() > 0);
 }
 
 } // namespace duality

@@ -1,11 +1,8 @@
 #include "ui/programs/DebugProgram.h"
 
-#include "dsp/FftEngine.h"
-#include "dsp/Measurements.h"
-#include "dsp/SpectrumAccumulator.h"
-#include "storage/IqFileReader.h"
-#include "ui/widgets/SpectrumWidget.h"
+#include "ui/Theme.h"
 #include "ui/panels/VizPanel.h"
+#include "ui/widgets/SpectrumWidget.h"
 #include "ui/widgets/WaterfallWidget.h"
 
 #include <QComboBox>
@@ -14,6 +11,8 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
+#include <QScroller>
+#include <QSignalBlocker>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -22,10 +21,6 @@
 namespace duality {
 
 namespace {
-
-constexpr int kFftSize = 4096;
-// Cap analysis reads so opening a multi-gigabyte recording stays instant.
-constexpr qint64 kMaxAnalysisSamples = 4 * 1024 * 1024;
 
 QString formatHz(double hz)
 {
@@ -36,39 +31,12 @@ QString formatHz(double hz)
     return QStringLiteral("%1 Hz").arg(hz, 0, 'f', 0);
 }
 
-// Renders an offline waterfall: one FFT row per evenly spaced slice of the
-// recording, covering the whole file regardless of its length.
-QVector<QVector<float>> waterfallRows(const QString &path,
-                                      SampleFormat format, int rows)
-{
-    QVector<QVector<float>> out;
-    IqFileReader reader;
-    if (!reader.open(path, format))
-        return out;
-
-    const qint64 total = reader.totalSamples();
-    if (total < kFftSize)
-        return out;
-    const qint64 stride = std::max<qint64>(kFftSize, total / rows);
-
-    SpectrumAccumulator acc(kFftSize);
-    std::vector<Complex> block(kFftSize);
-    for (qint64 pos = 0; pos + kFftSize <= total; pos += stride) {
-        reader.seekSample(pos);
-        if (reader.read(block) < block.size())
-            break;
-        acc.reset();
-        acc.process(block);
-        out.push_back(acc.averageDb());
-    }
-    return out;
-}
-
 } // namespace
 
-DebugProgram::DebugProgram(SessionStore *store, QWidget *parent)
+DebugProgram::DebugProgram(SessionStore *store, RecordingAnalyzer *analyzer, QWidget *parent)
     : QWidget(parent)
     , m_store(store)
+    , m_analyzer(analyzer)
     , m_sessionCombo(new QComboBox(this))
     , m_recordingA(new QComboBox(this))
     , m_recordingB(new QComboBox(this))
@@ -78,26 +46,35 @@ DebugProgram::DebugProgram(SessionStore *store, QWidget *parent)
     , m_waterfall(new WaterfallWidget(this))
     , m_table(new QTableWidget(this))
 {
-    auto *top = new QHBoxLayout;
-    top->addWidget(new QLabel(tr("Session"), this));
-    top->addWidget(m_sessionCombo, 2);
-    top->addWidget(new QLabel(tr("A"), this));
-    top->addWidget(m_recordingA, 1);
-    top->addWidget(new QLabel(tr("B"), this));
-    top->addWidget(m_recordingB, 1);
+    auto *top = new QGridLayout;
+    top->addWidget(new QLabel(tr("Session"), this), 0, 0);
+    top->addWidget(m_sessionCombo, 0, 1, 1, 3);
+    top->setColumnStretch(1, 1);
+    auto *picks = new QHBoxLayout;
+    picks->addWidget(new QLabel(tr("A"), this));
+    picks->addWidget(m_recordingA, 1);
+    picks->addWidget(new QLabel(tr("B"), this));
+    picks->addWidget(m_recordingB, 1);
+    top->addLayout(picks, 1, 0, 1, 4);
+    for (auto *combo : {m_sessionCombo, m_recordingA, m_recordingB}) {
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setPlaceholderText(tr("None"));
+    }
 
     m_table->setColumnCount(3);
     m_table->setHorizontalHeaderLabels({tr("Property"), tr("A"), tr("B")});
-    m_table->horizontalHeader()->setStretchLastSection(true);
+    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_table->setAlternatingRowColors(true);
+    m_table->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    QScroller::grabGesture(m_table->viewport(), QScroller::TouchGesture);
     m_table->verticalHeader()->setVisible(false);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(m_replayA);
     buttons->addWidget(m_replayB);
-    buttons->addStretch(1);
 
-    // Controls occupy the top 3/4: selectors, metadata table, replay buttons.
+    // Session and recording selectors, metadata table and replay buttons.
     auto *controls = new QWidget(this);
     auto *controlsLayout = new QVBoxLayout(controls);
     controlsLayout->setContentsMargins(0, 0, 0, 0);
@@ -105,16 +82,17 @@ DebugProgram::DebugProgram(SessionStore *store, QWidget *parent)
     controlsLayout->addWidget(m_table, 1);
     controlsLayout->addLayout(buttons);
 
-    // Bottom 1/4: single view of the selected recording, switchable between
-    // the waterfall and the FFT trace.
+    // The lower third switches between the offline waterfall and FFT.
     m_spectrum->setMinimumHeight(60);
     m_waterfall->setMinimumHeight(60);
     auto *viz = new VizPanel(m_waterfall, m_spectrum, this);
 
     auto *layout = new QVBoxLayout(this);
-    layout->addWidget(controls, 1);
+    layout->setContentsMargins(5, 5, 5, 0);
+    layout->addWidget(controls, 2);
     layout->addWidget(viz, 1);
 
+    connect(m_analyzer, &RecordingAnalyzer::comparisonReady, this, &DebugProgram::showComparison);
     connect(m_sessionCombo, &QComboBox::currentIndexChanged, this,
             &DebugProgram::onSessionChanged);
     connect(m_recordingA, &QComboBox::currentIndexChanged, this,
@@ -135,18 +113,15 @@ DebugProgram::DebugProgram(SessionStore *store, QWidget *parent)
             emit replayRequested(m_session->recordingPath(m), m);
         }
     });
-
-    refreshSessions();
 }
 
 void DebugProgram::refreshSessions()
 {
     const QString previous = m_sessionCombo->currentText();
-    m_sessionCombo->blockSignals(true);
+    QSignalBlocker block(m_sessionCombo);
     m_sessionCombo->clear();
     for (const QString &dir : m_store->listSessionDirs())
-        m_sessionCombo->addItem(QDir(dir).dirName(), dir);
-    m_sessionCombo->blockSignals(false);
+        m_sessionCombo->addItem(QDir(dir).dirName().remove(QStringLiteral("Session_")), dir);
 
     const int idx = m_sessionCombo->findText(previous);
     m_sessionCombo->setCurrentIndex(idx >= 0 ? idx : 0);
@@ -155,6 +130,7 @@ void DebugProgram::refreshSessions()
 
 void DebugProgram::onSessionChanged(int index)
 {
+    QSignalBlocker blockA(m_recordingA), blockB(m_recordingB);
     m_session.reset();
     m_recordingA->clear();
     m_recordingB->clear();
@@ -168,11 +144,14 @@ void DebugProgram::onSessionChanged(int index)
         return;
     }
     for (const RecordingMetadata &m : m_session->recordings()) {
-        m_recordingA->addItem(m.file);
-        m_recordingB->addItem(m.file);
+        const auto label = m.file.startsWith(QStringLiteral("recording_")) ? m.file.mid(10) : m.file;
+        m_recordingA->addItem(label);
+        m_recordingB->addItem(label);
     }
-    if (m_recordingB->count() > 1)
-        m_recordingB->setCurrentIndex(1);
+    if (m_recordingA->count() > 0) {
+        m_recordingA->setCurrentIndex(0);
+        m_recordingB->setCurrentIndex(m_recordingB->count() > 1 ? 1 : 0);
+    }
     updateViews();
 }
 
@@ -181,85 +160,40 @@ void DebugProgram::onRecordingChanged()
     updateViews();
 }
 
-DebugProgram::Analysis DebugProgram::analyzeRecording(int recordingIndex)
-{
-    Analysis a;
-    if (!m_session || recordingIndex < 0 ||
-        recordingIndex >= m_session->recordings().size())
-        return a;
-    a.meta = m_session->recordings()[recordingIndex];
-
-    // Prefer the session's fft.cache; fall back to (and refill it from) the
-    // IQ file itself.
-    QVector<double> linear;
-    if (auto cached = m_session->fftCache().lookup(a.meta.file)) {
-        a.spectrumDb = *cached;
-        linear.resize(a.spectrumDb.size());
-        for (int i = 0; i < a.spectrumDb.size(); ++i)
-            linear[i] = std::pow(10.0, a.spectrumDb[i] / 10.0);
-    } else {
-        SpectrumAccumulator acc(kFftSize);
-        IqFileReader reader;
-        if (!reader.open(m_session->recordingPath(a.meta), a.meta.format))
-            return a;
-        std::vector<Complex> chunk(65536);
-        qint64 remaining = std::min(reader.totalSamples(), kMaxAnalysisSamples);
-        while (remaining > 0) {
-            const std::size_t got = reader.read(std::span(
-                chunk.data(),
-                std::min<qint64>(remaining, static_cast<qint64>(chunk.size()))));
-            if (got == 0)
-                break;
-            acc.process(std::span(chunk.data(), got));
-            remaining -= static_cast<qint64>(got);
-        }
-        if (acc.blocks() == 0)
-            return a;
-        a.spectrumDb = acc.averageDb();
-        linear = acc.linearAverage();
-        m_session->fftCache().append(a.meta.file, a.spectrumDb);
-    }
-
-    const SpectrumStats stats = analyzeSpectrum(linear, a.meta.sampleRateHz);
-    a.occupiedBandwidthHz = stats.occupiedBandwidthHz;
-    a.meanDb = stats.meanDb;
-    a.peakDb = stats.peakDb;
-    a.peakOffsetHz = stats.peakOffsetHz;
-    a.valid = true;
-    return a;
-}
-
 void DebugProgram::updateViews()
 {
-    const Analysis a = analyzeRecording(m_recordingA->currentIndex());
-    const Analysis b = analyzeRecording(m_recordingB->currentIndex());
-
+    m_analyzer->cancelComparison();
     m_spectrum->clear();
-    if (a.valid) {
-        m_spectrum->setAxis(a.meta.frequencyHz, a.meta.sampleRateHz);
-        m_spectrum->setTrace(a.spectrumDb);
-        m_waterfall->setRows(waterfallRows(m_session->recordingPath(a.meta),
-                                           a.meta.format, 256));
-    } else {
-        m_waterfall->clear();
+    m_spectrum->setAxis(0, 0);
+    m_waterfall->clear();
+    m_replayA->setEnabled(false);
+    m_replayB->setEnabled(false);
+    fillTable({}, {});
+    if (m_session && m_recordingA->currentIndex() >= 0 && m_recordingB->currentIndex() >= 0) {
+        m_table->item(0, 1)->setText(tr("Loading…"));
+        m_table->item(0, 2)->setText(tr("Loading…"));
+        m_analyzer->compare(*m_session, m_recordingA->currentIndex(), m_recordingB->currentIndex());
     }
-    if (b.valid)
-        m_spectrum->setSecondaryTrace(b.spectrumDb);
+}
 
-    m_replayA->setEnabled(a.valid);
-    m_replayB->setEnabled(b.valid);
+void DebugProgram::showComparison(const RecordingAnalysis &a, const RecordingAnalysis &b,
+                                  const QVector<QVector<float>> &rows)
+{
+    const auto &axis = a.valid() ? a : b;
+    m_spectrum->setAxis(axis.meta.frequencyHz, axis.meta.sampleRateHz);
+    m_spectrum->setTrace(a.spectrumDb);
+    if (b.meta.file != a.meta.file)
+        m_spectrum->setSecondaryTrace(b.spectrumDb);
+    m_waterfall->setRows(rows);
+    m_replayA->setEnabled(a.valid());
+    m_replayB->setEnabled(b.valid());
     fillTable(a, b);
 }
 
-void DebugProgram::fillTable(const Analysis &a, const Analysis &b)
+void DebugProgram::fillTable(const RecordingAnalysis &a, const RecordingAnalysis &b)
 {
-    struct Row {
-        QString name;
-        QString valueA;
-        QString valueB;
-    };
-    const auto describe = [](const Analysis &x) -> QStringList {
-        if (!x.valid)
+    const auto describe = [](const RecordingAnalysis &x) -> QStringList {
+        if (!x.valid())
             return QStringList{"", "", "", "", "", "", "", "", "", "", ""};
         return QStringList{
             formatHz(x.meta.frequencyHz),
@@ -271,10 +205,10 @@ void DebugProgram::fillTable(const Analysis &a, const Analysis &b)
             x.meta.startedUtc.toString(Qt::ISODate),
             QStringLiteral("%1 (%2)").arg(x.meta.deviceLabel,
                                           x.meta.deviceSerial),
-            formatHz(x.occupiedBandwidthHz),
-            QStringLiteral("%1 dBFS").arg(x.meanDb, 0, 'f', 1),
-            QStringLiteral("%1 dBFS").arg(x.peakDb, 0, 'f', 1),
-            formatHz(x.peakOffsetHz),
+            formatHz(x.stats.occupiedBandwidthHz),
+            QStringLiteral("%1 dBFS").arg(x.stats.meanDb, 0, 'f', 1),
+            QStringLiteral("%1 dBFS").arg(x.stats.peakDb, 0, 'f', 1),
+            formatHz(x.stats.peakOffsetHz),
         };
     };
     const QStringList names{
@@ -291,8 +225,10 @@ void DebugProgram::fillTable(const Analysis &a, const Analysis &b)
         m_table->setItem(i, 0, new QTableWidgetItem(names[i]));
         m_table->setItem(i, 1, new QTableWidgetItem(va[i]));
         m_table->setItem(i, 2, new QTableWidgetItem(vb[i]));
+        m_table->item(i, 1)->setForeground(Theme::rx);
+        m_table->item(i, 2)->setForeground(Theme::accent);
     }
-    m_table->resizeColumnsToContents();
+    m_table->resizeRowsToContents();
 }
 
 } // namespace duality

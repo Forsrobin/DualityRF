@@ -1,68 +1,56 @@
 #include "ui/components/ScanIndicator.h"
+#include "ui/Theme.h"
 
 #include <QPainter>
 #include <QTimer>
-
-#include <cstdlib>
+#include <cmath>
 
 namespace duality {
 
 ScanIndicator::ScanIndicator(QWidget *parent)
-    : QWidget(parent)
-    , m_timer(new QTimer(this))
+    : QWidget(parent), m_timer(new QTimer(this))
 {
-    setMinimumHeight(16);
-    m_timer->setInterval(55);
-    connect(m_timer, &QTimer::timeout, this, [this] {
-        ++m_frame;
-        update();
-    });
+    setFixedHeight(12);
+    m_timer->setInterval(33);
+    connect(m_timer, &QTimer::timeout, this, [this] { update(); });
 }
 
 void ScanIndicator::setScanning(bool on)
 {
-    if (m_scanning == on)
-        return;
     m_scanning = on;
-    if (on) {
-        m_frame = 0;
+    m_elapsed.start();
+    if (on && isVisible())
         m_timer->start();
-    } else {
+    else
         m_timer->stop();
-    }
     update();
 }
 
-QSize ScanIndicator::sizeHint() const
+void ScanIndicator::showEvent(QShowEvent *event)
 {
-    return {220, 16};
+    QWidget::showEvent(event);
+    if (m_scanning)
+        m_timer->start();
+}
+
+void ScanIndicator::hideEvent(QHideEvent *event)
+{
+    m_timer->stop();
+    QWidget::hideEvent(event);
 }
 
 void ScanIndicator::paintEvent(QPaintEvent *)
 {
-    QPainter painter(this);
-    painter.fillRect(rect(), Qt::black);
-
-    constexpr int gap = 2;
-    const qreal segW =
-        (width() - (kSegments - 1) * gap) / static_cast<qreal>(kSegments);
-
-    // Bounce a lit position across the segments (0 → max → 0 …).
-    const int period = 2 * (kSegments - 1);
-    const int phase = period > 0 ? m_frame % period : 0;
-    const int pos = phase < kSegments ? phase : period - phase;
-
-    for (int i = 0; i < kSegments; ++i) {
-        int value;
-        if (m_scanning) {
-            // Bright at the head, fading over a few trailing segments.
-            const int dist = std::abs(i - pos);
-            value = std::max(30, 255 - dist * 70);
-        } else {
-            value = 45; // idle: a dim, even row
-        }
-        painter.fillRect(QRectF(i * (segW + gap), 0, segW, height()),
-                         QColor(value, value, value));
+    QPainter p(this);
+    constexpr int segments = 36;
+    const auto pos = m_scanning ? (segments - 1) * (.5 - .5 * std::cos(m_elapsed.elapsed() * .004)) : -10;
+    for (int i = 0; i < segments; ++i) {
+        const int x = i * width() / segments;
+        const QRect bar(x, 0, (i + 1) * width() / segments - x - 2, height());
+        p.fillRect(bar, Theme::edge);
+        QColor light = Theme::accent;
+        light.setAlphaF(qMax(0., 1 - std::abs(i - pos) / 6));
+        p.fillRect(bar, light);
     }
 }
 

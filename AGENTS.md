@@ -1,0 +1,48 @@
+# Working on DualityRF
+
+DualityRF is an offline SDR console for a Raspberry Pi 5 with a 3.5-inch touch HAT. The 480 × 320 panel runs in **320 × 480 portrait**. Keep the existing rotation, fixed window size, kiosk flag and Pi startup configuration intact unless the task specifically changes them.
+
+## Build and verify
+
+Use C++20, Qt 6 Widgets, SoapySDR, single-precision FFTW (`fftw3f`), CMake 3.21+ and Ninja. See [README.md](README.md) for packages. Run from the repository root.
+
+```sh
+cmake --preset debug -DBUILD_TESTING=ON
+cmake --build --preset debug --parallel 4
+ctest --test-dir build/debug --output-on-failure
+cmake --preset release
+cmake --build --preset release --parallel 4
+```
+
+- `tests/UiTest.cpp` uses Qt Test, temporary data and settings, offscreen Qt and `MainWindow(false)` to skip initial device discovery. Run this for navigation, layout, session, waterfall and analysis changes. Keep automated tests hardware-free. Exercise radio hardware only when explicitly requested.
+- `./build/release/src/duality_rf` launches the application with device discovery. `--kiosk` requests fullscreen and always-on-top. `build.sh` is a separate local workflow using `build/src/duality_rf`. Check its options before using it on a configured Pi.
+- CMake builds static libraries under `src/`. List new files in the module's `CMakeLists.txt` and packaged assets in `src/resources.qrc`. `src/core/Version.h.in` gets the project version from the top-level CMake file. Node tooling is for commit checks and release automation.
+
+## Where changes belong
+
+| Task | Start here |
+| --- | --- |
+| Launch, page routing, signal wiring | `src/main.cpp`, `src/ui/MainWindow.cpp` (`setupNavigation`, `wireCapture`, `wireSessions`, `wireStandalonePrograms`) |
+| Boot, launcher, navigation bar | `src/ui/SplashPage.cpp`, `HomePage.cpp`, `ProgramScreen.cpp`, `components/Artwork.cpp` |
+| Morse | `src/ui/programs/BeaconProgram.cpp` and the Beacon handlers in `MainWindow.cpp` |
+| Colors, typography, transitions, touch controls | `src/ui/Theme.*`, `components/Motion.*`, `TouchDialogs`, `DeviceBadge`, `HazardButton`, `NumpadOverlay`, `ToastManager` |
+| Screens and forms | `src/ui/programs/` composes `src/ui/panels/`. Reuse `ProgramLayout`, `SessionList`, `VizPanel` and `ICaptureControls`. |
+| Plots and analysis | `src/ui/widgets/`, `src/dsp/`, `src/pipeline/RecordingAnalyzer.*` for offline FFT, waveform previews and cache work |
+| Session recording rows | `src/ui/programs/SessionsProgram.cpp` uses `RecordingDelegate` for the inline waveform. `SessionList` lists whole sessions. |
+| Devices and signal paths | `src/sdr/DeviceManager.*`, SoapySDR adapter, `src/pipeline/`, `src/core/RingBuffer.h` |
+| Recordings and persistence | `src/storage/SessionStore.*`, `Session.*`, `IqFileReader`, `IqFileWriter`, `FftCache` |
+| Printable enclosure | [cad/README.md](cad/README.md), `frame.py` for prints, `models.py` for assembly and checks, `electronics.py` and `hackrf.py` for reference hardware. V2.1 lives directly under `cad/`. Regenerate into a fresh directory. |
+
+## Implementation notes
+
+- Register a program with `MainWindow::addProgram` in `setupNavigation`. Use a screen pointer for navigation. The three-column grid already holds 12 keys. Check tile size and the navigation test if adding another. DEVICES and SESSIONS remember their caller.
+- Keep widget work on the Qt main thread. `Motion::switchPage` changes the page immediately, then animates a cached frame. Keep stop-on-leave logic synchronous. Preserve hardware stop paths and the visible state of active controls.
+- Use `Theme::accent` for purple highlights and keep teal RX and coral TX distinct. The `FILAMENT` mapping in `cad/models.py` sets the enclosure preview colors. The compute deck is black and the other printed parts are purple.
+- Use `Theme` roles, bundled Noto fonts and `Art::Glyph` icons. Check long device names, forms at maximum width, keypad visibility, empty states and back navigation at native resolution. Avoid a second scroll area around a list with its own touch scrolling.
+- Keep device access in the adapter and stream processing on workers. A single `RecordingAnalyzer` serializes offline comparisons and cache writes. Pass value snapshots to jobs, discard stale results and avoid retaining UI or session pointers in worker lambdas.
+- On Linux sessions default to `$XDG_DATA_HOME/duality-rf/Sessions` or `~/.local/share/duality-rf/Sessions`. IQ is interleaved cs16 by default. Preserve existing files and metadata compatibility. `QSettings` keys use `devices/`, `capture/` and `captureProg/`. `samples/` has a `.C16` recording with a `.TXT` sidecar for offline checks.
+- V2.1 uses the HackRF base for both Pocket and Stacked configurations. Keep the NOBIS cradle independently removable and the Geekworm board on the deck. Check the upright RTL-SDR Blog V3 bay against its 71 mm case and 92 mm overall length. Keep all reference hardware out of the printable STL and 3MF files.
+- The printed test strip confirmed Ø4.6 mm corner bores for Bolatus M3 × 6 × 5 inserts. Use `cad/fasteners.py` for the shared dimensions. The HackRF and Pi board standoffs use separate plastic screw pilots.
+- The original DS stylus slides in from the right between the Pi and Geekworm boards. The holder is part of plate B only. See `pen_holder`, `check_pen` and `pen_gauge` in `cad/frame.py`. Preserve the existing base and guard. The pen in the viewer is a sizing reference.
+
+Keep this map current when a build command, module, workflow or display constraint changes. See [UI](docs/UI.md), [architecture](docs/ARCHITECTURE.md), [threading](docs/THREADING.md) and [storage](docs/STORAGE.md) for details.

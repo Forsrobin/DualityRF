@@ -11,11 +11,11 @@ class SpectrumWidget;
 class TransmitPanel;
 class WaterfallWidget;
 
-// The main "fob" program: one wrapping tab row of control panels (capture,
+// The main "fob" program: one tab row of control panels (capture,
 // concurrent TX, sessions) over a switchable waterfall/FFT visualization of the
 // live capture. It owns the panels and views; MainWindow reaches them through
 // the accessors to wire up the pipelines. Playback lives in the standalone
-// Sessions program; device selection in the Devicees program.
+// Sessions program; device selection in the Devices program.
 class FobProgram : public QWidget {
     Q_OBJECT
 public:

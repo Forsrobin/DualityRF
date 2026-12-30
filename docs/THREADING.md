@@ -10,28 +10,31 @@
 | Spectrum worker     | SpectrumProcessor    | window + FFT + averaging, emits dB rows         | per capture/playback view |
 | TX worker (playback)| PlaybackPipeline     | file read → `ITransmitter::write` loop          | per playback |
 | TX worker (waveform)| TransmitPipeline     | generator → `ITransmitter::write` loop          | per concurrent-TX stage |
+| Offline worker | RecordingAnalyzer | Waveform previews, FFT cache, recording comparison and waterfall | single-thread Qt pool |
 
-Workers are `std::jthread`s with `std::stop_token` cooperative cancellation.
-Pipelines are `QObject`s living on the main thread; workers communicate
-results exclusively by emitting signals (cross-thread emission ⇒ Qt queues
-them onto the main thread automatically) — no widget is ever touched off the
-main thread.
+Discovery and stream workers use `std::jthread` and cooperative cancellation.
+Pipeline objects and widgets live on the Qt main thread. Queued signals
+deliver results to widgets there.
+
+`RecordingAnalyzer` serializes comparisons and cache writes through a
+`QThreadPool` limited to one worker. Jobs copy paths, metadata and the
+file-backed cache descriptor. A request counter invalidates older comparisons
+when a selection changes or Debug closes. A queued invocation checks the
+counter again before delivery. A separate counter invalidates waveform previews
+when the recording list is rebuilt or the user returns to the session list.
+The destructor waits for outstanding work.
 
 ## Data paths and synchronization
 
-1. **RX → display**: lock-free SPSC ring buffer (`core/RingBuffer.h`).
-   Producer = RX worker, consumer = spectrum worker. On overflow the oldest
-   display samples are dropped; recording is unaffected.
-2. **RX → disk**: written inline on the RX worker through a buffered
-   `IqFileWriter` (64 KiB chunks). Disk latency spikes are absorbed by the
-   device's own stream buffering; a slow disk surfaces as reported overflows,
-   never as a corrupted file.
-3. **Workers → UI**: value-type payloads only (`QVector<float>`, metadata
-   structs) via queued signals. No shared mutable state with the UI.
-4. **Stop**: `request_stop()` → worker drains, finalizes the file, emits a
-   completion signal, joins in the pipeline's `stop()`/destructor. UI buttons
-   stay responsive because joining happens after the read loop notices the
-   stop token (bounded by one stream-read timeout, ≤ 100 ms).
+1. **RX to display** uses the single-producer, single-consumer ring in
+   `core/RingBuffer.h`. The RX worker writes up to the available capacity
+   and drops excess incoming display samples. The recording path is separate.
+2. **RX to disk** runs on the RX worker through `IqFileWriter`. Monitor
+   reported overflows when testing slow storage.
+3. **Workers to UI** use value payloads such as `QVector<float>` and metadata
+   structs. Only the GUI thread updates widgets.
+4. **Stop** requests cooperative cancellation and joins the relevant worker.
+   A pending device call or file finalization can extend the time to stop.
 
 ## Rules
 

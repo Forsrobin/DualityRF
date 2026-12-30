@@ -1,5 +1,7 @@
 #include "ui/ProgramScreen.h"
 
+#include "ui/Theme.h"
+#include "ui/components/Artwork.h"
 #include "ui/components/DeviceBadge.h"
 #include "ui/components/ProgramInfo.h"
 
@@ -10,75 +12,49 @@
 
 namespace duality {
 
-ProgramScreen::ProgramScreen(const QString &title, QWidget *content,
-                             QWidget *parent)
-    : QWidget(parent)
-    , m_title(title)
+ProgramScreen::ProgramScreen(const QString &title, QWidget *content, QWidget *parent)
+    : QWidget(parent), m_title(title)
 {
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    // Slim top bar: back arrow + program title, with a full-width underline to
-    // match the other section dividers.
     auto *bar = new QWidget(this);
     bar->setObjectName(QStringLiteral("programBar"));
-    // Fixed height so every program's bar matches (otherwise it sizes to its
-    // content and varies between screens).
-    bar->setFixedHeight(30);
-    bar->setStyleSheet(
-        QStringLiteral("#programBar { border-bottom: 1px solid #ffffff; }"));
-    auto *barRow = new QHBoxLayout(bar);
-    barRow->setContentsMargins(4, 2, 6, 2);
-    barRow->setSpacing(6);
+    bar->setFixedHeight(40);
+    auto *row = new QHBoxLayout(bar);
+    row->setContentsMargins(4, 2, 4, 4);
+    row->setSpacing(4);
 
     auto *back = new QToolButton(bar);
-    back->setText(QStringLiteral("‹  Back"));
+    back->setObjectName(QStringLiteral("backButton"));
+    back->setIcon(Art::icon(Art::Glyph::Back, 21, Theme::base));
+    back->setIconSize(QSize(21, 21));
     back->setCursor(Qt::PointingHandCursor);
-    back->setToolTip(tr("Back to home"));
-    back->setFixedHeight(24);
-    back->setStyleSheet(QStringLiteral(
-        "QToolButton { padding: 0 12px; font-size: 13px;"
-        " min-width: 0px; min-height: 0px; }"));
+    back->setAccessibleName(tr("Back"));
+    back->setFixedSize(38, 32);
     connect(back, &QToolButton::clicked, this, &ProgramScreen::backRequested);
-    barRow->addWidget(back);
+    row->addWidget(back);
 
     auto *label = new QLabel(title, bar);
-    label->setStyleSheet(QStringLiteral("font-weight: bold;"));
-    barRow->addWidget(label);
-
-    // Optional per-program help, next to the title. Hidden until setInfo().
+    label->setObjectName(QStringLiteral("programTitle"));
+    label->setContentsMargins(3, 0, 0, 0);
+    row->addWidget(label);
     m_info = new ProgramInfo(bar);
-    barRow->addWidget(m_info);
-
-    barRow->addStretch(1);
-
-    // Selected device indicators on the right: red TX, blue RX. Tapping either
-    // opens the device selector; every program carries them so the current
-    // devices are always visible.
-    m_txBadge = new DeviceBadge(QStringLiteral("TX"), QStringLiteral("#c0392b"),
-                                bar);
-    m_rxBadge = new DeviceBadge(QStringLiteral("RX"), QStringLiteral("#2c6fbf"),
-                                bar);
+    row->addWidget(m_info);
+    row->addStretch(1);
+    m_rxBadge = new DeviceBadge(DeviceBadge::Direction::Rx, bar);
+    m_txBadge = new DeviceBadge(DeviceBadge::Direction::Tx, bar);
     connect(m_txBadge, &DeviceBadge::clicked, this, &ProgramScreen::txClicked);
     connect(m_rxBadge, &DeviceBadge::clicked, this, &ProgramScreen::rxClicked);
-    barRow->addWidget(m_txBadge);
-    barRow->addWidget(m_rxBadge);
+    row->addWidget(m_rxBadge);
+    row->addWidget(m_txBadge);
     root->addWidget(bar);
-
-    content->setParent(this);
     root->addWidget(content, 1);
 }
 
-void ProgramScreen::setTxName(const QString &name)
-{
-    m_txBadge->setDeviceName(name);
-}
-
-void ProgramScreen::setRxName(const QString &name)
-{
-    m_rxBadge->setDeviceName(name);
-}
+void ProgramScreen::setTxName(const QString &name) { m_txBadge->setDeviceName(name); }
+void ProgramScreen::setRxName(const QString &name) { m_rxBadge->setDeviceName(name); }
 
 void ProgramScreen::setInfo(const QString &title, const QString &body)
 {

@@ -4,8 +4,7 @@
 
 namespace duality {
 
-// Static ABOUT view (third page of the main stack, next to CAPTURE and
-// DEBUG): what the application is, version info and how to contribute.
+// About page with version, features and links to the project.
 class InfoProgram : public QWidget {
     Q_OBJECT
 public:

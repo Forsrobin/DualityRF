@@ -1,6 +1,7 @@
 #include "ui/programs/BeaconProgram.h"
 
 #include "ui/components/HazardButton.h"
+#include "ui/panels/ProgramLayout.h"
 #include "ui/widgets/SpectrumWidget.h"
 #include "ui/widgets/WaterfallWidget.h"
 
@@ -10,8 +11,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QSpinBox>
-#include <QScrollArea>
-#include <QVBoxLayout>
 
 #include <algorithm>
 #include <array>
@@ -52,10 +51,11 @@ BeaconProgram::BeaconProgram(QWidget *parent)
       m_waterfall(new WaterfallWidget(this)) {
   for (const Preset &p : kPresets)
     m_preset->addItem(QString::fromUtf8(p.name));
+  m_preset->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 
   m_message->setText(tr("CQ CQ DE DUALITY"));
   m_message->setMaxLength(120);
-  m_message->setPlaceholderText(tr("Beacon message"));
+  m_message->setPlaceholderText(tr("Morse message"));
 
   m_frequency->setRange(0.1, 7500.0);
   m_frequency->setDecimals(3);
@@ -83,6 +83,7 @@ BeaconProgram::BeaconProgram(QWidget *parent)
   m_gain->setSuffix(tr(" dB"));
 
   m_preview->setWordWrap(true);
+  m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   m_preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
   auto *form = new QFormLayout(m_controls);
@@ -96,27 +97,9 @@ BeaconProgram::BeaconProgram(QWidget *parent)
   form->addRow(tr("TX gain"), m_gain);
   form->addRow(tr("Morse"), m_preview);
 
-  auto *scroll = new QScrollArea(this);
-  scroll->setWidget(m_controls);
-  scroll->setWidgetResizable(true);
-  scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-
   m_startButton->setText(tr("START"));
-  m_startButton->setCheckable(true);
-  // Always striped so it reads as a transmit trigger, running or not.
-  m_startButton->setAlwaysHazard(true);
+  ProgramLayout::dualPlot(this, m_controls, m_startButton, m_spectrum, m_waterfall);
 
-  m_spectrum->setMinimumHeight(64);
-  m_waterfall->setMinimumHeight(64);
-
-  auto *layout = new QVBoxLayout(this);
-  layout->setContentsMargins(0, 0, 0, 0);
-  layout->setSpacing(0);
-  layout->addWidget(scroll, 1);
-  layout->addWidget(m_startButton);
-  layout->addWidget(m_spectrum, 1);
-  layout->addWidget(m_waterfall, 1);
 
   connect(m_preset, &QComboBox::currentIndexChanged, this,
           &BeaconProgram::applyPreset);
@@ -139,12 +122,12 @@ BeaconProgram::BeaconProgram(QWidget *parent)
 
 QString BeaconProgram::infoText() {
   return tr(
-      "<p>The <b>Beacon</b> keys a text message as looping "
-      "<b>International Morse</b> code (CW). Use it as a station-ID beacon, a "
+      "<p><b>Morse</b> repeats your message in International Morse code "
+      "(CW). Use it as a station-ID beacon, a "
       "fox-hunt / ARDF transmitter, or a known signal for antenna testing.</p>"
       "<p><b>How to use</b></p>"
       "<ol>"
-      "<li>In <b>DEVICEES</b>, select a <b>transmitter</b>. Optionally select a "
+      "<li>In <b>DEVICES</b>, select a <b>transmitter</b>. Optionally select a "
       "<b>receiver</b> too, to watch the keyed signal live on the "
       "FFT/waterfall.</li>"
       "<li><b>Message</b> — the text to key. Letters, digits and "
@@ -161,7 +144,7 @@ QString BeaconProgram::infoText() {
       "<p><b>Notes</b><br>"
       "Keyed elements are shaped with a raised-cosine rise/fall so the "
       "transmitted signal has no key clicks. Leaving this screen automatically "
-      "stops the beacon, so it never transmits unseen. Only transmit on "
+      "stops transmission. Only transmit on "
       "frequencies you are licensed and authorized to use.</p>");
 }
 

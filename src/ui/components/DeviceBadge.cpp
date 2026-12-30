@@ -1,61 +1,54 @@
 #include "ui/components/DeviceBadge.h"
+#include "ui/Theme.h"
 
-#include <QHBoxLayout>
-#include <QLabel>
-#include <QMouseEvent>
+#include <QPainter>
 
 namespace duality {
 
-DeviceBadge::DeviceBadge(const QString &tag, const QString &color,
-                         QWidget *parent)
-    : QFrame(parent)
-    , m_name(new QLabel(this))
+DeviceBadge::DeviceBadge(Direction direction, QWidget *parent)
+    : QAbstractButton(parent), m_direction(direction)
 {
+    setText(direction == Direction::Tx ? QStringLiteral("TX") : QStringLiteral("RX"));
     setCursor(Qt::PointingHandCursor);
-    setToolTip(tr("Select %1 device").arg(tag));
-
-    auto *row = new QHBoxLayout(this);
-    row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(3);
-
-    auto *tagLabel = new QLabel(tag, this);
-    tagLabel->setAlignment(Qt::AlignCenter);
-    tagLabel->setStyleSheet(
-        QStringLiteral("background: %1; color: #000000; font-weight: bold;"
-                       " padding: 1px 3px;")
-            .arg(color));
-    // Children shouldn't swallow clicks; the whole badge is one hit target.
-    tagLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
-    row->addWidget(tagLabel);
-
-    m_name->setAttribute(Qt::WA_TransparentForMouseEvents);
-    row->addWidget(m_name);
-
-    setDeviceName(QString());
+    setMinimumSize(44, 30);
+    setDeviceName({});
 }
 
 void DeviceBadge::setDeviceName(const QString &name)
 {
-    if (name.isEmpty()) {
-        m_name->setText(QStringLiteral("—"));
-        m_name->setStyleSheet(
-            QStringLiteral("color: #808080; background: transparent;"));
-        return;
-    }
-    const QString shown = name.size() <= kMaxNameChars
-                              ? name
-                              : name.left(kMaxNameChars - 1) +
-                                    QStringLiteral("…");
-    m_name->setText(shown);
-    m_name->setStyleSheet(
-        QStringLiteral("color: #ffffff; background: transparent;"));
+    m_name = name;
+    setToolTip(name.isEmpty() ? tr("Select %1 device").arg(text()) : name);
+    setAccessibleName(tr("%1 device · %2").arg(text(), name.isEmpty() ? tr("None") : name));
+    updateGeometry();
+    update();
 }
 
-void DeviceBadge::mousePressEvent(QMouseEvent *event)
+QSize DeviceBadge::sizeHint() const
 {
-    if (event->button() == Qt::LeftButton)
-        emit clicked();
-    QFrame::mousePressEvent(event);
+    return {m_name.isEmpty() ? 46 : 79, 32};
+}
+
+void DeviceBadge::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    const auto &color = m_direction == Direction::Rx ? Theme::rx : Theme::tx;
+    const bool wide = width() > 95;
+    const int left = wide ? 9 : 3;
+    const int y = height() / 2;
+    p.fillRect(rect(), isDown() ? Theme::edge : Theme::panel);
+    p.setFont(Theme::display(12));
+    p.setPen(color);
+    p.drawText(QRect(left, 0, 20, height()), Qt::AlignCenter, text());
+    p.setFont(Theme::mono(11));
+    p.setPen(m_name.isEmpty() ? Theme::muted : Theme::paper);
+    const QString label = m_name.isEmpty() ? (wide ? tr("No device") : tr("—")) : m_name;
+    const QRect field(left + 25, 0, width() - left - (wide ? 49 : 26), height());
+    p.drawText(field, Qt::AlignLeft | Qt::AlignVCenter,
+               p.fontMetrics().elidedText(label, Qt::ElideRight, field.width()));
+    if (wide) {
+        p.setPen(QPen(Theme::muted, 1.5));
+        p.drawPolyline(QPolygon{{width() - 18, y - 2}, {width() - 14, y + 2}, {width() - 10, y - 2}});
+    }
 }
 
 } // namespace duality

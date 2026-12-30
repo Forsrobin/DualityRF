@@ -13,8 +13,8 @@ struct SpectrumMarker {
 
 // FFT trace display with horizontal zoom (wheel), pan (drag) and optional
 // peak hold. Supports a secondary trace for A/B comparison in the debug
-// workspace, detected-peak markers and a shaded capture-range band. Trace
-// colors stay grayscale; the colormap belongs to the waterfall.
+// workspace, detected-peak markers and a shaded capture-range band. The primary
+// trace is teal, the comparison trace purple and peak hold coral.
 class SpectrumWidget : public QWidget {
     Q_OBJECT
 public:

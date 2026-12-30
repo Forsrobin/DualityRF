@@ -13,6 +13,7 @@
 namespace duality {
 
 namespace {
+constexpr int kScaleHeight = 18;
 
 QString formatHz(double hz)
 {
@@ -31,7 +32,7 @@ SpectrumWidget::SpectrumWidget(QWidget *parent)
     : QWidget(parent)
 {
     setMinimumHeight(120);
-    setMouseTracking(false);
+    setAttribute(Qt::WA_OpaquePaintEvent);
 }
 
 void SpectrumWidget::setAxis(double centerHz, double spanHz)
@@ -110,7 +111,7 @@ void SpectrumWidget::drawCaptureRange(QPainter &painter) const
     if (m_rangeWidthHz <= 0.0 || m_spanHz <= 0.0)
         return;
     const int w = width();
-    const int h = height();
+    const int h = height() - kScaleHeight;
     const int lo = frequencyToX(m_rangeCenterHz - m_rangeWidthHz / 2.0);
     const int hi = frequencyToX(m_rangeCenterHz + m_rangeWidthHz / 2.0);
     if (hi < 0 || lo >= w)
@@ -118,8 +119,8 @@ void SpectrumWidget::drawCaptureRange(QPainter &painter) const
 
     painter.fillRect(QRect(QPoint(std::max(lo, 0), 0),
                            QPoint(std::min(hi, w - 1), h - 1)),
-                     QColor(0xff, 0xff, 0xff, 22));
-    painter.setPen(QPen(QColor(0xd0, 0xd0, 0xd0), 1.0, Qt::DashLine));
+                     Theme::faded(Theme::accent, 30));
+    painter.setPen(QPen(Theme::accent, 1.0, Qt::DashLine));
     if (lo >= 0)
         painter.drawLine(lo, 0, lo, h - 1);
     if (hi < w)
@@ -131,8 +132,9 @@ void SpectrumWidget::drawMarkers(QPainter &painter) const
     if (m_markers.isEmpty() || m_spanHz <= 0.0)
         return;
     const int w = width();
-    const int h = height();
-    const QColor color(0x00, 0xe0, 0xe0);
+    const int h = height() - kScaleHeight;
+    const QColor color = Theme::paper;
+    QRegion occupied;
     const int fontH = painter.fontMetrics().height();
 
     for (const SpectrumMarker &m : m_markers) {
@@ -143,8 +145,15 @@ void SpectrumWidget::drawMarkers(QPainter &painter) const
         painter.drawLine(x, fontH + 4, x, h - 1);
         const QString label = formatHz(m.frequencyHz);
         const int tw = painter.fontMetrics().horizontalAdvance(label);
-        painter.drawText(std::clamp(x - tw / 2, 2, w - tw - 2), fontH,
-                         label);
+        if (tw + 6 > w)
+            continue;
+        const QRect tag(std::clamp(x - tw / 2, 3, w - tw - 3) - 3, 0, tw + 6, fontH + 2);
+        if (!occupied.intersects(tag)) {
+            occupied += tag;
+            painter.fillRect(tag, color);
+            painter.setPen(Theme::base);
+            painter.drawText(tag, Qt::AlignCenter, label);
+        }
     }
 }
 
@@ -154,69 +163,80 @@ void SpectrumWidget::drawTrace(QPainter &painter, const QVector<float> &db,
     if (db.isEmpty())
         return;
     const int w = width();
-    const int h = height();
+    const int h = height() - kScaleHeight;
     const double start = visibleStart();
     const double vw = visibleWidth();
 
     QPainterPath path;
     for (int x = 0; x < w; ++x) {
-        const double frac = start + vw * x / (w - 1);
-        const int bin =
-            std::clamp(static_cast<int>(frac * (db.size() - 1)), 0,
-                       static_cast<int>(db.size()) - 1);
-        const float t = Theme::normalizeDb(db[bin]);
+        const int n = db.size();
+        const int from = qBound(0, int((start + vw * x / w) * n), n - 1);
+        const int end = qBound(from + 1, int((start + vw * (x + 1) / w) * n), n);
+        const auto peak = *std::max_element(db.cbegin() + from, db.cbegin() + end);
+        const float t = Theme::normalizeDb(peak);
         const double y = h - 1 - std::clamp(t, 0.0f, 1.0f) * (h - 1);
         if (x == 0)
             path.moveTo(x, y);
         else
             path.lineTo(x, y);
     }
-    painter.setPen(QPen(color, 1.0));
+    if (color == Theme::rx) {
+        QPainterPath area = path;
+        area.lineTo(w - 1, h);
+        area.lineTo(0, h);
+        QLinearGradient fill(0, 0, 0, h);
+        fill.setColorAt(0, Theme::faded(Theme::rx, 120));
+        fill.setColorAt(1, Theme::faded(Theme::rx, 12));
+        painter.fillPath(area, fill);
+    }
+    painter.setPen(QPen(color, 1.25));
     painter.drawPath(path);
 }
 
 void SpectrumWidget::paintEvent(QPaintEvent *)
 {
-    QPainter painter(this);
-    painter.fillRect(rect(), Qt::black);
+    QPainter p(this);
+    p.fillRect(rect(), Theme::scope);
+    const int w = width(), h = height() - kScaleHeight;
+    if (w < 2 || h < 2)
+        return;
 
-    const int w = width();
-    const int h = height();
-
-    // Grid: 10 dB horizontal lines, 5 frequency ticks.
-    painter.setPen(QColor(0x30, 0x30, 0x30));
-    const float dbRange = Theme::kMaxDb - Theme::kMinDb;
-    for (float db = Theme::kMaxDb; db >= Theme::kMinDb; db -= 10.0f) {
-        const int y = static_cast<int>((Theme::kMaxDb - db) / dbRange * (h - 1));
-        painter.drawLine(0, y, w, y);
+    p.setFont(Theme::mono(10));
+    p.setPen(QColor("#2b2b3c"));
+    const float range = Theme::kMaxDb - Theme::kMinDb;
+    for (int db = 0; db < range; db += 10) {
+        const int y = qRound(db / range * (h - 1));
+        p.drawLine(0, y, w, y);
     }
-    for (int i = 1; i < 5; ++i)
-        painter.drawLine(w * i / 5, 0, w * i / 5, h);
-
-    drawCaptureRange(painter);
-    drawTrace(painter, m_secondary, QColor(0x80, 0x80, 0x80));
-    drawTrace(painter, m_trace, Qt::white);
+    for (int i = 1; i < 8; ++i)
+        p.drawLine(w * i / 8, 0, w * i / 8, h);
+    p.setPen(QPen(Theme::edge, 1, Qt::DashLine));
+    p.drawLine(w / 2, 0, w / 2, h);
+    drawCaptureRange(p);
+    drawTrace(p, m_trace, Theme::rx);
+    drawTrace(p, m_secondary, Theme::accent);
     if (m_peakHold)
-        drawTrace(painter, m_peaks, QColor(0xb0, 0xb0, 0xb0));
-    drawMarkers(painter);
+        drawTrace(p, m_peaks, Theme::tx);
 
-    // Labels drawn last so they stay readable.
-    painter.setPen(QColor(0xa0, 0xa0, 0xa0));
-    for (float db = Theme::kMaxDb; db >= Theme::kMinDb; db -= 20.0f) {
-        const int y = static_cast<int>((Theme::kMaxDb - db) / dbRange * (h - 1));
-        painter.drawText(4, y + 12, QStringLiteral("%1 dB").arg(db));
+    p.setPen(Theme::muted);
+    const int step = h < 100 ? 40 : 20;
+    for (int db = 0; db < range; db += step) {
+        const int y = qRound(db / range * (h - 1));
+        if (y + 11 < h)
+            p.drawText(5, y + 10, QStringLiteral("%1 dB").arg(-db));
     }
-    if (m_spanHz > 0.0) {
-        const double start = visibleStart();
-        const double vw = visibleWidth();
-        for (int i = 0; i <= 5; ++i) {
-            const double frac = start + vw * i / 5.0;
-            const double freq = m_centerHz + (frac - 0.5) * m_spanHz;
-            const int x = w * i / 5;
-            const QString label = formatHz(freq);
-            const int tw = painter.fontMetrics().horizontalAdvance(label);
-            painter.drawText(std::clamp(x - tw / 2, 2, w - tw - 2), h - 6,
-                             label);
+    drawMarkers(p);
+
+    // Independent readout strip. Three real tick positions leave enough
+    // space for the units even on the short, stacked plot screens.
+    p.fillRect(0, h, w, kScaleHeight, Theme::panel);
+    if (m_spanHz > 0) {
+        for (int i = 0; i < 3; ++i) {
+            const double frac = visibleStart() + visibleWidth() * i / 2;
+            const auto label = formatHz(m_centerHz + (frac - .5) * m_spanHz);
+            p.setPen(i == 1 ? Theme::accent : Theme::muted);
+            const auto align = i == 0 ? Qt::AlignLeft : i == 1 ? Qt::AlignHCenter : Qt::AlignRight;
+            p.drawText(QRect(5, h, w - 10, kScaleHeight), Qt::AlignVCenter | align, label);
         }
     }
 }

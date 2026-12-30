@@ -1,20 +1,19 @@
 #include "ui/programs/SentryProgram.h"
 
 #include "ui/components/HazardButton.h"
+#include "ui/components/TouchDialogs.h"
+#include "ui/panels/ProgramLayout.h"
 #include "ui/widgets/SpectrumWidget.h"
 #include "ui/widgets/WaterfallWidget.h"
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
-#include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QScrollArea>
 #include <QSpinBox>
-#include <QVBoxLayout>
 
 #include <array>
 
@@ -134,28 +133,9 @@ SentryProgram::SentryProgram(QWidget *parent)
   form->addRow(tr("Burst"), m_burst);
   form->addRow(tr("Cooldown"), m_cooldown);
 
-  auto *scroll = new QScrollArea(this);
-  scroll->setWidget(m_controls);
-  scroll->setWidgetResizable(true);
-  scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-
   m_startButton->setText(tr("ARM"));
-  m_startButton->setCheckable(true);
-  // Always striped so it reads as a transmit trigger, armed or not.
-  m_startButton->setAlwaysHazard(true);
+  ProgramLayout::dualPlot(this, m_controls, m_startButton, m_spectrum, m_waterfall, m_status);
 
-  m_spectrum->setMinimumHeight(64);
-  m_waterfall->setMinimumHeight(64);
-
-  auto *layout = new QVBoxLayout(this);
-  layout->setContentsMargins(0, 0, 0, 0);
-  layout->setSpacing(0);
-  layout->addWidget(scroll, 1);
-  layout->addWidget(m_status);
-  layout->addWidget(m_startButton);
-  layout->addWidget(m_spectrum, 1);
-  layout->addWidget(m_waterfall, 1);
 
   connect(m_preset, &QComboBox::currentIndexChanged, this,
           &SentryProgram::applyPreset);
@@ -190,7 +170,7 @@ QString SentryProgram::infoText() {
       "Sentry only transmits in response to a detected signal.</p>"
       "<p><b>How to use</b></p>"
       "<ol>"
-      "<li>In <b>DEVICEES</b>, select both a <b>receiver</b> (to detect) and a "
+      "<li>In <b>DEVICES</b>, select both a <b>receiver</b> (to detect) and a "
       "<b>transmitter</b> (to jam). Two separate devices are recommended so it "
       "can listen while it transmits.</li>"
       "<li><b>Preset / Frequency / Sample rate</b> — tune the channel to "
@@ -229,9 +209,7 @@ void SentryProgram::onTypeChanged() {
 }
 
 void SentryProgram::browseFile() {
-  const QString path = QFileDialog::getOpenFileName(
-      this, tr("Select IQ waveform"), QString(),
-      tr("IQ files (*.iq *.C16 *.c16 *.cf32);;All files (*)"));
+  const QString path = TouchDialogs::chooseIqFile(this, m_filePath->text());
   if (!path.isEmpty())
     m_filePath->setText(path);
 }

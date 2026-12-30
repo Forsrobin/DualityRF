@@ -1,4 +1,5 @@
 #include "ui/programs/DevicesProgram.h"
+#include "ui/Theme.h"
 
 #include "sdr/DeviceManager.h"
 #include "ui/components/ScanIndicator.h"
@@ -10,6 +11,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QScroller>
 #include <QVBoxLayout>
 
 namespace duality {
@@ -49,6 +51,7 @@ DevicesProgram::DevicesProgram(DeviceManager *manager, QWidget *parent)
 
     // Scan control with the animated sweep on top.
     root->addWidget(m_scan);
+    Theme::setRole(m_scanButton, "primary");
     m_scanButton->setCursor(Qt::PointingHandCursor);
     root->addWidget(m_scanButton);
 
@@ -61,9 +64,7 @@ DevicesProgram::DevicesProgram(DeviceManager *manager, QWidget *parent)
     innerLayout->setContentsMargins(0, 0, 0, 0);
     innerLayout->setSpacing(4);
 
-    // Section headers colored to match the top-bar badges (RX blue, TX red).
-    m_rxHeader->setStyleSheet(
-        QStringLiteral("font-weight: bold; color: #2c6fbf;"));
+    Theme::setRole(m_rxHeader, "rx");
     innerLayout->addWidget(m_rxHeader);
     auto *rxList = new QWidget(inner);
     m_rxLayout = new QVBoxLayout(rxList);
@@ -71,8 +72,8 @@ DevicesProgram::DevicesProgram(DeviceManager *manager, QWidget *parent)
     m_rxLayout->setSpacing(3);
     innerLayout->addWidget(rxList);
 
-    m_txHeader->setStyleSheet(
-        QStringLiteral("font-weight: bold; color: #c0392b;"));
+    Theme::setRole(m_txHeader, "tx");
+    innerLayout->addSpacing(10);
     innerLayout->addWidget(m_txHeader);
     auto *txList = new QWidget(inner);
     m_txLayout = new QVBoxLayout(txList);
@@ -82,6 +83,7 @@ DevicesProgram::DevicesProgram(DeviceManager *manager, QWidget *parent)
     innerLayout->addStretch(1);
 
     m_scroll->setWidget(inner);
+    QScroller::grabGesture(m_scroll->viewport(), QScroller::TouchGesture);
     root->addWidget(m_scroll, 1);
 
     // Only user clicks persist and emit changes; programmatic re-selection on
@@ -114,7 +116,7 @@ DevicesProgram::DevicesProgram(DeviceManager *manager, QWidget *parent)
     connect(m_manager, &DeviceManager::devicesChanged, this,
             &DevicesProgram::onDevicesChanged);
 
-    // Start with just "(none)" rows until the first scan reports back.
+    // The initial selection survives until the first scan reports back.
     populate(m_rxLayout, m_rxGroup, m_rxDevices, m_rxSelected, kRxKey);
     populate(m_txLayout, m_txGroup, m_txDevices, m_txSelected, kTxKey);
 }
@@ -123,26 +125,24 @@ void DevicesProgram::populate(QVBoxLayout *layout, QButtonGroup *group,
                               const QVector<DeviceInfo> &devices, int &selected,
                               const QString &settingsKey)
 {
-    // Clear existing rows.
-    for (QAbstractButton *b : group->buttons()) {
-        group->removeButton(b);
-        b->deleteLater();
-    }
+    // Deleting the rows also removes them from their group.
     while (QLayoutItem *item = layout->takeAt(0)) {
-        if (QWidget *w = item->widget())
-            w->deleteLater();
+        delete item->widget();
         delete item;
     }
 
     const auto addRow = [&](int id, const QString &text) {
-        auto *b = new QPushButton(text);
+        auto *b = new QPushButton;
+        b->setObjectName(QStringLiteral("deviceRow"));
+        Theme::setRole(b, group == m_rxGroup ? "rx" : "tx");
+        b->setToolTip(text);
+        b->setText(QFontMetrics(Theme::display(14)).elidedText(text, Qt::ElideMiddle, 234));
         b->setCheckable(true);
         b->setCursor(Qt::PointingHandCursor);
-        b->setStyleSheet(QStringLiteral("text-align: left; padding: 6px 8px;"));
         group->addButton(b, id);
         layout->addWidget(b);
     };
-    addRow(0, tr("(none)"));
+    addRow(0, tr("None selected"));
     for (int i = 0; i < devices.size(); ++i)
         addRow(i + 1, describeDevice(devices[i]));
 
@@ -173,6 +173,8 @@ void DevicesProgram::onDevicesChanged(const QVector<DeviceInfo> &devices)
         if (d.canTransmit)
             m_txDevices.push_back(d);
     }
+    m_rxHeader->setText(tr("RECEIVER   /   %1 found").arg(m_rxDevices.size()));
+    m_txHeader->setText(tr("TRANSMITTER   /   %1 found").arg(m_txDevices.size()));
     populate(m_rxLayout, m_rxGroup, m_rxDevices, m_rxSelected, kRxKey);
     populate(m_txLayout, m_txGroup, m_txDevices, m_txSelected, kTxKey);
     emit selectionChanged();

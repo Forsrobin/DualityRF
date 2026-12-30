@@ -1,4 +1,5 @@
 #include "ui/panels/PlaybackPanel.h"
+#include "ui/Theme.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -55,8 +56,11 @@ PlaybackPanel::PlaybackPanel(SessionStore *store, QWidget *parent)
     m_progress->setTextVisible(false);
     m_progress->setFixedHeight(6);
     layout->addRow(m_progress);
-    layout->addRow(m_playButton);
-    layout->addRow(m_stopButton);
+    Theme::setRole(m_stopButton, "stop");
+    auto *actions = new QHBoxLayout;
+    actions->addWidget(m_playButton);
+    actions->addWidget(m_stopButton);
+    layout->addRow(actions);
     layout->addRow(m_progressLabel);
 
     connect(m_playButton, &QPushButton::clicked, this,
@@ -96,7 +100,7 @@ void PlaybackPanel::select(const QString &sessionDir, const QString &file)
     m_path = m_session->recordingPath(m_meta);
     m_frequency->setValue(m_meta.frequencyHz / 1e6);
     m_sampleRate->setValue(m_meta.sampleRateHz / 1e6);
-    m_playButton->setEnabled(true);
+    m_playButton->setEnabled(!m_stopButton->isEnabled());
 }
 
 StreamParams PlaybackPanel::streamParams() const

@@ -1,10 +1,10 @@
 #include "ui/panels/TransmitPanel.h"
 
 #include "ui/components/HazardButton.h"
+#include "ui/components/TouchDialogs.h"
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
-#include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLineEdit>
@@ -136,9 +136,7 @@ void TransmitPanel::onTypeChanged()
 
 void TransmitPanel::browseFile()
 {
-    const QString path = QFileDialog::getOpenFileName(
-        this, tr("Select IQ waveform"), QString(),
-        tr("IQ files (*.iq *.C16 *.c16 *.cf32);;All files (*)"));
+    const QString path = TouchDialogs::chooseIqFile(this, m_filePath->text());
     if (!path.isEmpty())
         m_filePath->setText(path);
 }

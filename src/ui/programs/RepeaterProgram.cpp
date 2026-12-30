@@ -1,6 +1,7 @@
 #include "ui/programs/RepeaterProgram.h"
 
 #include "ui/components/HazardButton.h"
+#include "ui/panels/ProgramLayout.h"
 #include "ui/widgets/SpectrumWidget.h"
 #include "ui/widgets/WaterfallWidget.h"
 
@@ -9,9 +10,7 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QScrollArea>
 #include <QSpinBox>
-#include <QVBoxLayout>
 
 #include <array>
 
@@ -103,28 +102,9 @@ RepeaterProgram::RepeaterProgram(QWidget *parent)
   form->addRow(tr("TX offset"), m_offset);
   form->addRow(tr("TX gain"), m_txGain);
 
-  auto *scroll = new QScrollArea(this);
-  scroll->setWidget(m_controls);
-  scroll->setWidgetResizable(true);
-  scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-
   m_startButton->setText(tr("ARM"));
-  m_startButton->setCheckable(true);
-  // Always striped so it reads as a transmit trigger, armed or not.
-  m_startButton->setAlwaysHazard(true);
+  ProgramLayout::dualPlot(this, m_controls, m_startButton, m_spectrum, m_waterfall, m_status);
 
-  m_spectrum->setMinimumHeight(64);
-  m_waterfall->setMinimumHeight(64);
-
-  auto *layout = new QVBoxLayout(this);
-  layout->setContentsMargins(0, 0, 0, 0);
-  layout->setSpacing(0);
-  layout->addWidget(scroll, 1);
-  layout->addWidget(m_status);
-  layout->addWidget(m_startButton);
-  layout->addWidget(m_spectrum, 1);
-  layout->addWidget(m_waterfall, 1);
 
   connect(m_preset, &QComboBox::currentIndexChanged, this,
           &RepeaterProgram::applyPreset);
@@ -151,7 +131,7 @@ QString RepeaterProgram::infoText() {
       "is picked up and rebroadcast to reach further.</p>"
       "<p><b>How to use</b></p>"
       "<ol>"
-      "<li>In <b>DEVICEES</b>, select a <b>receiver</b> and a "
+      "<li>In <b>DEVICES</b>, select a <b>receiver</b> and a "
       "<b>transmitter</b>. The receiver keeps running while it retransmits, so "
       "the FFT/waterfall show the replayed signal live. This needs a radio that "
       "can receive and transmit at once — a <b>full-duplex device</b>, or "

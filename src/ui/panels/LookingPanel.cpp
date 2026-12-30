@@ -1,4 +1,5 @@
 #include "ui/panels/LookingPanel.h"
+#include "ui/Theme.h"
 
 #include <QCheckBox>
 #include <QDoubleSpinBox>
@@ -6,16 +7,6 @@
 #include <QPushButton>
 
 namespace duality {
-
-namespace {
-
-// Filled red STOP look, matched to the other programs' running state.
-const auto kStopStyle = QStringLiteral(
-    "QPushButton { background:#cc0000; color:#ffffff;"
-    " border:1px solid #990000; font-weight:bold; }"
-    "QPushButton:pressed { background:#990000; }");
-
-} // namespace
 
 LookingPanel::LookingPanel(QWidget *parent)
     : QWidget(parent)
@@ -120,7 +111,7 @@ void LookingPanel::setRunning(bool running)
 {
     m_running = running;
     m_startButton->setText(running ? tr("STOP") : tr("START"));
-    m_startButton->setStyleSheet(running ? kStopStyle : QString());
+    Theme::setRole(m_startButton, running ? "stop" : "primary");
 }
 
 } // namespace duality

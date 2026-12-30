@@ -1,0 +1,142 @@
+#include "ui/components/TouchDialogs.h"
+#include "ui/Theme.h"
+
+#include <QDialog>
+#include <QFileSystemModel>
+#include <QLabel>
+#include <QListView>
+#include <QPushButton>
+#include <QScroller>
+#include <QVBoxLayout>
+
+namespace duality::TouchDialogs {
+namespace {
+
+// Keep the dialog inside the portrait window even on a desktop compositor.
+class Sheet : public QDialog {
+public:
+    Sheet(QWidget *parent, const QString &title, const QString &action)
+        : QDialog(parent->window(), Qt::Dialog | Qt::FramelessWindowHint),
+          content(new QVBoxLayout), acceptButton(new QPushButton(action, this))
+    {
+        setWindowTitle(title);
+        setObjectName(QStringLiteral("touchDialog"));
+        setFixedWidth(300);
+        auto *root = new QVBoxLayout(this);
+        auto *heading = new QLabel(title, this);
+        Theme::setRole(heading, "section");
+        root->addWidget(heading);
+        root->addLayout(content, 1);
+        auto *row = new QHBoxLayout;
+        auto *cancel = new QPushButton(tr("CANCEL"), this);
+        cancel->setDefault(true);
+        acceptButton->setAutoDefault(false);
+        row->addWidget(cancel, 1);
+        row->addWidget(acceptButton, 1);
+        root->addLayout(row);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        connect(acceptButton, &QPushButton::clicked, this, &QDialog::accept);
+    }
+
+    QVBoxLayout *content;
+    QPushButton *acceptButton;
+};
+} // namespace
+
+bool confirmDelete(QWidget *parent, const QString &title, const QString &message)
+{
+    Sheet sheet(parent, title, QObject::tr("DELETE"));
+    Theme::setRole(sheet.acceptButton, "danger");
+    auto *text = new QLabel(message, &sheet);
+    text->setTextFormat(Qt::PlainText);
+    text->setWordWrap(true);
+    text->setMinimumHeight(72);
+    sheet.content->addWidget(text);
+    return sheet.exec() == QDialog::Accepted;
+}
+
+QString chooseIqFile(QWidget *parent, const QString &currentPath)
+{
+    Sheet sheet(parent, QObject::tr("SELECT IQ FILE"), QObject::tr("OPEN"));
+    sheet.setFixedHeight(440);
+    Theme::setRole(sheet.acceptButton, "primary");
+    sheet.acceptButton->setEnabled(false);
+
+    auto *nav = new QHBoxLayout;
+    auto *up = new QPushButton(QObject::tr("UP"), &sheet);
+    auto *home = new QPushButton(QObject::tr("HOME"), &sheet);
+    auto *all = new QPushButton(QObject::tr("ALL FILES"), &sheet);
+    all->setCheckable(true);
+    for (auto *key : {up, home, all})
+        nav->addWidget(key);
+    sheet.content->addLayout(nav);
+    auto *location = new QLabel(&sheet);
+    location->setTextFormat(Qt::PlainText);
+    Theme::setRole(location, "muted");
+    sheet.content->addWidget(location);
+
+    // QFileSystemModel delivers directory entries in the background.
+    auto *model = new QFileSystemModel(&sheet);
+    model->setReadOnly(true);
+    const auto filters = QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot;
+    model->setFilter(filters);
+    model->setNameFilterDisables(false);
+    model->setOption(QFileSystemModel::DontUseCustomDirectoryIcons);
+    const QStringList iqFilters{"*.iq", "*.C16", "*.c16", "*.cf32"};
+    model->setNameFilters(iqFilters);
+    auto *files = new QListView(&sheet);
+    files->setObjectName(QStringLiteral("touchFiles"));
+    files->setModel(model);
+    files->setAlternatingRowColors(true);
+    files->setUniformItemSizes(true);
+    files->setTextElideMode(Qt::ElideMiddle);
+    files->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    files->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    QScroller::grabGesture(files->viewport(), QScroller::TouchGesture);
+    sheet.content->addWidget(files, 1);
+    auto *selection = new QLabel(&sheet);
+    selection->setTextFormat(Qt::PlainText);
+    sheet.content->addWidget(selection);
+
+    const auto select = [=, open = sheet.acceptButton](const QModelIndex &index) {
+        const auto info = model->fileInfo(index);
+        const bool valid = index.isValid() && info.isFile() && info.isReadable();
+        selection->setText(valid ? selection->fontMetrics().elidedText(info.fileName(), Qt::ElideMiddle, 266)
+                                 : QObject::tr("Select a file"));
+        open->setEnabled(valid);
+    };
+    const auto navigate = [=](const QDir &dir) {
+        files->setRootIndex(model->setRootPath(dir.absolutePath()));
+        files->setCurrentIndex({});
+        select({});
+        up->setEnabled(!dir.isRoot());
+        location->setText(location->fontMetrics().elidedText(dir.absolutePath(), Qt::ElideLeft, 266));
+    };
+    QObject::connect(files->selectionModel(), &QItemSelectionModel::currentChanged, &sheet, select);
+    QObject::connect(files, &QListView::clicked, &sheet, [=](const QModelIndex &index) {
+        if (model->isDir(index))
+            navigate(QDir(model->filePath(index)));
+    });
+    QObject::connect(home, &QPushButton::clicked, &sheet, [=] { navigate(QDir::home()); });
+    QObject::connect(up, &QPushButton::clicked, &sheet, [=] {
+        auto dir = model->rootDirectory();
+        if (dir.cdUp())
+            navigate(dir);
+    });
+    QObject::connect(all, &QPushButton::toggled, &sheet, [=](bool enabled) {
+        // Include hidden directories so XDG data folders remain accessible.
+        model->setFilter(enabled ? filters | QDir::Hidden : filters);
+        model->setNameFilters(enabled ? QStringList{"*"} : iqFilters);
+        navigate(model->rootDirectory());
+    });
+    const QFileInfo current(currentPath);
+    navigate(current.exists() ? current.absoluteDir() : QDir::current());
+    if (sheet.exec() == QDialog::Accepted && files->currentIndex().isValid()) {
+        const auto info = model->fileInfo(files->currentIndex());
+        if (info.isFile() && info.isReadable())
+            return info.absoluteFilePath();
+    }
+    return {};
+}
+
+} // namespace duality::TouchDialogs

@@ -14,7 +14,9 @@ class QStackedWidget;
 namespace duality {
 
 class PlaybackPanel;
+class RecordingAnalyzer;
 class Session;
+class SessionList;
 
 // Full session manager: browse every session, drill into one to see its
 // recordings, read a recording's metadata, replay it, and delete recordings or
@@ -24,7 +26,7 @@ class Session;
 class SessionsProgram : public QWidget {
     Q_OBJECT
 public:
-    explicit SessionsProgram(SessionStore *store, QWidget *parent = nullptr);
+    SessionsProgram(SessionStore *store, RecordingAnalyzer *analyzer, QWidget *parent = nullptr);
 
     // The embedded player, wired to the playback pipeline by MainWindow.
     PlaybackPanel *playbackPanel() const { return m_player; }
@@ -43,18 +45,19 @@ signals:
     void sessionsChanged();
 
 private:
-    void rebuildSessionList();
     void rebuildDetail();
+    void requestVisibleWaveforms();
     void showRecording(int index);
     void promptDeleteSession();
     void promptDeleteAllSessions();
     void promptDeleteRecording(int index);
 
     SessionStore *m_store;
+    RecordingAnalyzer *m_analyzer;
     QStackedWidget *m_stack;
 
     // List page.
-    QListWidget *m_sessions;
+    SessionList *m_sessions;
 
     // Detail page.
     QLabel *m_detailTitle;

@@ -1,55 +1,45 @@
 #include "ui/widgets/WaterfallWidget.h"
-
 #include "ui/Theme.h"
 
 #include <QPainter>
+#include <algorithm>
 
 namespace duality {
 
-namespace {
-// QImage::flipped() is Qt 6.9+; fall back to the older mirrored() on the Qt 6.4
-// shipped by Ubuntu (used in CI).
-QImage flippedVertical(const QImage &image)
-{
-#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
-    return image.flipped(Qt::Vertical);
-#else
-    return image.mirrored(false, true);
-#endif
-}
-} // namespace
-
-WaterfallWidget::WaterfallWidget(QWidget *parent)
-    : QWidget(parent)
+WaterfallWidget::WaterfallWidget(QWidget *parent) : QWidget(parent)
 {
     setMinimumHeight(120);
+    setAttribute(Qt::WA_OpaquePaintEvent);
 }
 
-void WaterfallWidget::ensureImage(int bins)
+void WaterfallWidget::writeRow(const QVector<float> &db)
 {
-    if (m_image.width() == bins && !m_image.isNull())
+    if (db.isEmpty())
         return;
-    m_image = QImage(bins, kHistory, QImage::Format_RGB32);
-    m_image.fill(Qt::black);
-    m_nextRow = 0;
-    m_filledRows = 0;
-}
-
-void WaterfallWidget::writeRow(int y, const QVector<float> &db)
-{
-    QRgb *line = reinterpret_cast<QRgb *>(m_image.scanLine(y));
-    for (int x = 0; x < db.size(); ++x)
-        line[x] = Theme::spectrumColor(Theme::normalizeDb(db[x]));
+    if (m_image.isNull() || db.size() != m_bins) {
+        m_bins = db.size();
+        // Keep only the columns the panel can display. Use the strongest
+        // bin per column so a narrow peak survives downsampling.
+        m_image = QImage(std::min(m_bins, Theme::kDisplayWidth), kHistory, QImage::Format_RGB32);
+        m_newest = 0;
+        m_filledRows = 0;
+    }
+    // Write upwards so the newest row is already first in memory. Rendering
+    // needs at most two source rectangles, even when the ring wraps.
+    m_newest = (m_newest + kHistory - 1) % kHistory;
+    m_filledRows = std::min(m_filledRows + 1, kHistory);
+    auto *line = reinterpret_cast<QRgb *>(m_image.scanLine(m_newest));
+    const auto *first = db.constData();
+    for (int x = 0; x < m_image.width(); ++x) {
+        const auto *last = db.constData() + (x + 1) * m_bins / m_image.width();
+        line[x] = Theme::spectrumColor(Theme::normalizeDb(*std::max_element(first, last)));
+        first = last;
+    }
 }
 
 void WaterfallWidget::addRow(const QVector<float> &db)
 {
-    if (db.isEmpty())
-        return;
-    ensureImage(db.size());
-    writeRow(m_nextRow, db);
-    m_nextRow = (m_nextRow + 1) % kHistory;
-    m_filledRows = std::min(m_filledRows + 1, kHistory);
+    writeRow(db);
     update();
 }
 
@@ -57,19 +47,14 @@ void WaterfallWidget::setRows(const QVector<QVector<float>> &rows)
 {
     clear();
     for (const auto &row : rows)
-        if (!row.isEmpty()) {
-            ensureImage(row.size());
-            writeRow(m_nextRow, row);
-            m_nextRow = (m_nextRow + 1) % kHistory;
-            m_filledRows = std::min(m_filledRows + 1, kHistory);
-        }
+        writeRow(row);
     update();
 }
 
 void WaterfallWidget::clear()
 {
-    m_image = QImage();
-    m_nextRow = 0;
+    m_image = {};
+    m_newest = 0;
     m_filledRows = 0;
     update();
 }
@@ -77,30 +62,23 @@ void WaterfallWidget::clear()
 void WaterfallWidget::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    painter.fillRect(rect(), Qt::black);
-    if (m_image.isNull() || m_filledRows == 0)
+    painter.fillRect(rect(), Theme::scope);
+    if (!m_filledRows) {
+        painter.setPen(Theme::edge);
+        for (int y = 0; y < height(); y += 5)
+            painter.drawLine(0, y, 4, y);
+        painter.setPen(Theme::muted);
+        painter.setFont(Theme::mono(10));
+        painter.drawText(rect(), Qt::AlignCenter, tr("WATERFALL  /  NO DATA"));
         return;
-
-    // Newest row at the top: unroll the circular buffer into two slices.
-    const int newest = (m_nextRow - 1 + kHistory) % kHistory;
-    const int rowsToShow = m_filledRows;
-    const double rowHeight = static_cast<double>(height()) / rowsToShow;
-
-    // Slice 1: rows [start..newest] where start is the oldest of the newest
-    // contiguous run ending at `newest`.
-    const int run1 = newest + 1; // rows 0..newest, newest first when flipped
-    const QImage top =
-        flippedVertical(m_image.copy(0, 0, m_image.width(), run1));
-    painter.drawImage(QRectF(0, 0, width(),
-                             rowHeight * std::min(run1, rowsToShow)),
-                      top);
-    if (rowsToShow > run1) {
-        const int run2 = rowsToShow - run1;
-        const QImage bottom = flippedVertical(
-            m_image.copy(0, kHistory - run2, m_image.width(), run2));
-        painter.drawImage(
-            QRectF(0, rowHeight * run1, width(), rowHeight * run2), bottom);
     }
+    const int first = std::min(m_filledRows, kHistory - m_newest);
+    const int split = qRound(double(height()) * first / m_filledRows);
+    painter.drawImage(QRect(0, 0, width(), split), m_image,
+                      QRect(0, m_newest, m_image.width(), first));
+    if (first < m_filledRows)
+        painter.drawImage(QRect(0, split, width(), height() - split), m_image,
+                          QRect(0, 0, m_image.width(), m_filledRows - first));
 }
 
 } // namespace duality

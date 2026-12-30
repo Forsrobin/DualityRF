@@ -1,13 +1,13 @@
-<p align="center">
-  <img src="assets/logo.png" alt="DualityRF logo" width="220">
-</p>
-
 # DualityRF
 
 A local desktop SDR laboratory built with Qt 6, C++20, SoapySDR and FFTW.
 Record, visualize, analyze and replay IQ sample streams from any
 SoapySDR-compatible device (RTL-SDR, HackRF, ADALM-PLUTO, LimeSDR, BladeRF,
 …). Fully offline: all data lives in local session directories.
+
+![Boot animation, launcher and offline analysis](docs/preview/interface.png)
+
+[Boot video](docs/preview/boot.mp4) · [All 12 screens](docs/preview/programs.png) · [Modular V2.1 frame](cad/README.md)
 
 ## Features
 
@@ -47,9 +47,10 @@ SoapySDR-compatible device (RTL-SDR, HackRF, ADALM-PLUTO, LimeSDR, BladeRF,
 - Debug program: A/B comparison of recordings with overlaid FFTs, offline
   waterfall, side-by-side metadata, occupied bandwidth (99 %), mean/peak
   power and peak offset measurements.
-- Monochrome, touch-friendly UI for a fixed 320×480 portrait display: a
-  home-grid launcher of modular programs (FOB / JAM / DEBUG / ABOUT), each
-  reachable via a slim back bar. Portable to ARM/Raspberry Pi.
+- Fixed 320 × 480 portrait touchscreen interface for the Raspberry Pi.
+  The animated boot and 12-key launcher use a weathered radio-tower skyline,
+  purple controls, teal receiver indicators and coral transmit warnings.
+  Fonts and artwork are available offline.
 
 ## Getting started
 
@@ -124,8 +125,29 @@ cmake --build --preset debug
 ./build/release/src/duality_rf
 ```
 
-Sessions and recordings are written to local `Sessions/` directories; no
-network access is used.
+For a Pi already configured in portrait, run
+`./build/release/src/duality_rf --kiosk` for fullscreen. On Linux, sessions
+default to `~/.local/share/duality-rf/Sessions/` under the XDG data directory.
+
+### Offscreen checks
+
+The optional regression suite uses Qt Test, temporary settings and sample data.
+It exercises navigation, storage and offline analysis without opening a radio.
+
+```sh
+cmake --preset debug -DBUILD_TESTING=ON
+cmake --build --preset debug
+ctest --test-dir build/debug --output-on-failure
+```
+
+## Enclosure
+
+The [V2.1 build guide](cad/README.md) covers a 50.4 mm handheld with
+the HackRF at its base and an 82 mm configuration with the optional battery
+cradle attached. Inspect the [populated layers](cad/Views/Guide.jpg)
+or open the [offline 3D viewer](cad/Viewer.html) locally. Check your
+boards and cables with the [1:1 template](cad/Fit-check.pdf) and
+[fit gauge](cad/STL/00_Fit_gauge.stl) before printing the frame.
 
 ## Contributing
 
@@ -144,7 +166,8 @@ all welcome:
 
 ## Documentation
 
-Design documents live in [docs/](docs/):
+See the [project map](AGENTS.md) for a quick start and [docs/](docs/) for design details.
+
 [architecture](docs/ARCHITECTURE.md) · [threading](docs/THREADING.md) ·
 [storage format](docs/STORAGE.md) · [UI design](docs/UI.md) ·
 [implementation plan](docs/IMPLEMENTATION_PLAN.md) ·
@@ -157,7 +180,9 @@ src/core      shared types, SPSC ring buffer (header-only)
 src/sdr       ISDRDevice/IReceiver/ITransmitter, DeviceManager, SoapySDR adapter
 src/dsp       FFT engine, windows, spectrum processing, waveform generators
 src/storage   sessions, IQ file I/O (cs16/cf32 + .C16 import), fft cache
-src/pipeline  capture / playback / concurrent-TX pipelines
+src/pipeline  capture, playback, transmission, repeater and offline analysis
 src/ui        Qt Widgets front end
 samples/      example capture (PortaPack .C16 + sidecar)
+tests/        Qt Test regression suite
+cad/          modular FreeCAD assemblies, electronics, viewer and print files
 ```

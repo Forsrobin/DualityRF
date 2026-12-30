@@ -1,7 +1,13 @@
 #include "ui/programs/SessionsProgram.h"
 
+#include "pipeline/RecordingAnalyzer.h"
 #include "storage/Session.h"
+#include "ui/Theme.h"
+#include "ui/components/Motion.h"
+#include "ui/components/TouchDialogs.h"
 #include "ui/panels/PlaybackPanel.h"
+#include "ui/panels/ProgramLayout.h"
+#include "ui/panels/SessionList.h"
 
 #include <QColor>
 #include <QFont>
@@ -9,24 +15,69 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
-#include <QMessageBox>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSize>
 #include <QStackedWidget>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace duality {
 
 namespace {
 
-constexpr int kDirRole = Qt::UserRole;
 constexpr int kRecRole = Qt::UserRole;
+constexpr int kWaveformRole = Qt::UserRole + 1;
 
-// Alternating rows (a slightly brighter black) to separate list entries.
-const auto kListStyle = QStringLiteral(
-    "QListWidget { background:#000000; alternate-background-color:#151515; }"
-    "QListWidget::item { padding:4px 6px; }");
+class RecordingDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *p, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        const auto peaks = index.data(kWaveformRole).value<QVector<float>>();
+        if (peaks.isEmpty()) {
+            QStyledItemDelegate::paint(p, option, index);
+            return;
+        }
+
+        // Keep both lines and the selection background native. Give the
+        // duration priority when the player or list scrollbar takes space.
+        QStyleOptionViewItem opt(option);
+        initStyleOption(&opt, index);
+        const auto text = index.data().toString();
+        const auto &fm = opt.fontMetrics;
+        QString details = text.section('\n', 1);
+        const int room = opt.rect.width() - 26;
+        if (room - fm.horizontalAdvance(details) < 42)
+            details = details.simplified();
+        const int width = std::min(72, room - fm.horizontalAdvance(details));
+        if (width < 12) {
+            QStyledItemDelegate::paint(p, option, index);
+            return;
+        }
+        opt.text = fm.elidedText(text.section('\n', 0, 0), Qt::ElideMiddle, room - width)
+                   + QChar::LineSeparator + details;
+        opt.widget->style()->drawControl(QStyle::CE_ItemViewItem, &opt, p, opt.widget);
+
+        const int x = opt.rect.right() - 8 - width;
+        const int y = opt.rect.center().y();
+        for (int i = 0; i < width; ++i) {
+            const auto start = i * peaks.size() / width;
+            const auto end = std::max(start + 1, (i + 1) * peaks.size() / width);
+            const float peak = *std::max_element(peaks.cbegin() + start, peaks.cbegin() + end);
+            const int h = qRound(12 * peak);
+            p->fillRect(x + i, y - h, 1, 2 * h + 1,
+                        i % 2 ? Theme::rx : Theme::faded(Theme::rx, 68));
+        }
+        p->fillRect(x, y, width, 1, Theme::faded(Theme::rx, 150));
+    }
+};
 
 // "N recording" / "N recordings", built without chained arg() so the count is
 // always right.
@@ -40,9 +91,7 @@ QString recordingCountText(int n)
 QLabel *makeSection(const QString &text, QWidget *parent)
 {
     auto *label = new QLabel(text, parent);
-    label->setStyleSheet(
-        QStringLiteral("color:#aaaaaa; font-weight:bold; margin-top:6px; "
-                       "padding-bottom:2px; border-bottom:1px solid #555555;"));
+    Theme::setRole(label, "section");
     return label;
 }
 
@@ -58,9 +107,9 @@ QString formatInfo(const RecordingMetadata &m)
 {
     const auto row = [](const QString &k, const QString &v) {
         return QStringLiteral(
-                   "<tr><td style='color:#888;padding-right:10px;'>%1</td>"
+                   "<tr><td style='color:%3;padding-right:10px;'>%1</td>"
                    "<td>%2</td></tr>")
-            .arg(k, v);
+            .arg(k.toHtmlEscaped(), v.toHtmlEscaped(), Theme::muted.name());
     };
     QString device = m.deviceLabel.isEmpty() ? m.deviceDriver : m.deviceLabel;
     if (device.isEmpty())
@@ -90,11 +139,12 @@ QString formatInfo(const RecordingMetadata &m)
 
 } // namespace
 
-SessionsProgram::SessionsProgram(SessionStore *store, QWidget *parent)
+SessionsProgram::SessionsProgram(SessionStore *store, RecordingAnalyzer *analyzer, QWidget *parent)
     : QWidget(parent)
     , m_store(store)
+    , m_analyzer(analyzer)
     , m_stack(new QStackedWidget(this))
-    , m_sessions(new QListWidget(this))
+    , m_sessions(new SessionList(store, this))
     , m_detailTitle(new QLabel(this))
     , m_detailSubtitle(new QLabel(this))
     , m_recordings(new QListWidget(this))
@@ -114,25 +164,15 @@ SessionsProgram::SessionsProgram(SessionStore *store, QWidget *parent)
             &SessionsProgram::newSessionRequested);
     auto *deleteAll = new QPushButton(tr("DELETE ALL"), listPage);
     deleteAll->setCursor(Qt::PointingHandCursor);
-    deleteAll->setStyleSheet(
-        QStringLiteral("QPushButton { background:#cc0000; color:#ffffff; "
-                       "border:1px solid #990000; font-weight:bold; }"
-                       "QPushButton:pressed { background:#990000; }"));
+    deleteAll->setEnabled(false);
+    connect(m_sessions, &SessionList::sessionsAvailable, deleteAll, &QPushButton::setEnabled);
+    Theme::setRole(newButton, "primary");
+    Theme::setRole(deleteAll, "danger");
     connect(deleteAll, &QPushButton::clicked, this,
             &SessionsProgram::promptDeleteAllSessions);
     listHeader->addWidget(newButton, 1);
     listHeader->addWidget(deleteAll);
-    m_sessions->setSelectionMode(QAbstractItemView::NoSelection);
-    m_sessions->setWordWrap(true);
-    m_sessions->setCursor(Qt::PointingHandCursor);
-    m_sessions->setAlternatingRowColors(true);
-    m_sessions->setStyleSheet(kListStyle);
-    connect(m_sessions, &QListWidget::itemClicked, this,
-            [this](QListWidgetItem *item) {
-                const QString dir = item->data(kDirRole).toString();
-                if (!dir.isEmpty())
-                    openSession(dir);
-            });
+    connect(m_sessions, &SessionList::sessionActivated, this, &SessionsProgram::openSession);
     listLayout->addLayout(listHeader);
     listLayout->addWidget(m_sessions, 1);
 
@@ -147,10 +187,8 @@ SessionsProgram::SessionsProgram(SessionStore *store, QWidget *parent)
     connect(back, &QPushButton::clicked, this, &SessionsProgram::showList);
     auto *deleteSession = new QPushButton(tr("DELETE"), detailBody);
     deleteSession->setCursor(Qt::PointingHandCursor);
-    deleteSession->setStyleSheet(
-        QStringLiteral("QPushButton { background:#cc0000; color:#ffffff; "
-                       "border:1px solid #990000; font-weight:bold; }"
-                       "QPushButton:pressed { background:#990000; }"));
+    Theme::setRole(deleteSession, "danger");
+    Theme::setRole(m_deleteRecordingButton, "danger");
     connect(deleteSession, &QPushButton::clicked, this,
             &SessionsProgram::promptDeleteSession);
     headerRow->addWidget(back);
@@ -158,21 +196,28 @@ SessionsProgram::SessionsProgram(SessionStore *store, QWidget *parent)
     headerRow->addWidget(deleteSession);
     detailLayout->addLayout(headerRow);
 
-    QFont titleFont = m_detailTitle->font();
-    titleFont.setBold(true);
-    titleFont.setPointSizeF(titleFont.pointSizeF() + 2.0);
-    m_detailTitle->setFont(titleFont);
+    Theme::setRole(m_detailTitle, "title");
     m_detailTitle->setWordWrap(true);
-    m_detailSubtitle->setStyleSheet(QStringLiteral("color:#888888;"));
+    Theme::setRole(m_detailSubtitle, "muted");
     detailLayout->addWidget(m_detailTitle);
     detailLayout->addWidget(m_detailSubtitle);
 
     detailLayout->addWidget(makeSection(tr("Recordings"), detailBody));
+    m_recordings->setObjectName(QStringLiteral("recordings"));
+    m_recordings->setItemDelegate(new RecordingDelegate(m_recordings));
     m_recordings->setWordWrap(true);
     m_recordings->setCursor(Qt::PointingHandCursor);
     m_recordings->setMaximumHeight(140);
     m_recordings->setAlternatingRowColors(true);
-    m_recordings->setStyleSheet(kListStyle);
+    m_recordings->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_recordings->setVerticalScrollMode(QAbstractItemView::ScrollPerItem);
+    connect(m_recordings->verticalScrollBar(), &QScrollBar::valueChanged,
+            this, &SessionsProgram::requestVisibleWaveforms);
+    connect(m_analyzer, &RecordingAnalyzer::waveformReady, this,
+            [this](int row, const QVector<float> &peaks) {
+                if (auto *item = m_recordings->item(row))
+                    item->setData(kWaveformRole, QVariant::fromValue(peaks));
+            });
     connect(m_recordings, &QListWidget::itemClicked, this,
             [this](QListWidgetItem *item) {
                 showRecording(item->data(kRecRole).toInt());
@@ -198,25 +243,18 @@ SessionsProgram::SessionsProgram(SessionStore *store, QWidget *parent)
     detailLayout->addWidget(m_recordingBox);
     detailLayout->addStretch(1);
 
-    auto *detailScroll = new QScrollArea(this);
-    detailScroll->setWidget(detailBody);
-    detailScroll->setWidgetResizable(true);
-    detailScroll->setFrameShape(QFrame::NoFrame);
-    detailScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-
+    auto *detailScroll = ProgramLayout::scroll(detailBody);
     m_stack->addWidget(listPage);     // index 0
     m_stack->addWidget(detailScroll); // index 1
 
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->addWidget(m_stack);
-
-    rebuildSessionList();
 }
 
 void SessionsProgram::refresh()
 {
-    rebuildSessionList();
+    m_sessions->refresh();
     // If a detail page is open, reload that session from disk (its recordings
     // may have changed) or fall back to the list if it is gone.
     if (m_stack->currentIndex() == 1 && m_session) {
@@ -233,55 +271,21 @@ void SessionsProgram::refresh()
 
 void SessionsProgram::showList()
 {
-    rebuildSessionList();
-    m_stack->setCurrentIndex(0);
+    m_analyzer->cancelWaveforms();
+    Motion::switchPage(m_stack, m_stack->widget(0), true);
 }
 
 void SessionsProgram::openSession(const QString &sessionDir)
 {
+    m_currentRecording = -1;
     m_session = Session::load(sessionDir);
     if (!m_session) {
         showList();
         return;
     }
     rebuildDetail();
-    m_stack->setCurrentIndex(1);
-}
-
-void SessionsProgram::rebuildSessionList()
-{
-    m_sessions->clear();
-    const QStringList dirs = m_store->listSessionDirs(); // newest first
-    for (int i = 0; i < dirs.size(); ++i) {
-        auto session = Session::load(dirs[i]);
-        if (!session)
-            continue;
-        const int recordings = session->recordings().size();
-        const QString created = session->created().toLocalTime().toString(
-            QStringLiteral("yyyy-MM-dd HH:mm"));
-        const bool newest = (i == 0);
-        QString title = session->name();
-        if (newest)
-            title += QStringLiteral("    ★ NEWEST");
-        const QString subtitle =
-            recordingCountText(recordings) + QStringLiteral("  ·  ") + created;
-        auto *item = new QListWidgetItem(
-            title + QStringLiteral("\n") + subtitle, m_sessions);
-        item->setData(kDirRole, session->dir());
-        const int lineH = m_sessions->fontMetrics().height();
-        item->setSizeHint(QSize(0, lineH * 2 + 16));
-        if (newest) {
-            QFont font = item->font();
-            font.setBold(true);
-            item->setFont(font);
-            item->setForeground(QColor(QStringLiteral("#7CFC98")));
-        }
-    }
-    if (m_sessions->count() == 0) {
-        auto *empty = new QListWidgetItem(tr("No sessions yet"), m_sessions);
-        empty->setFlags(Qt::NoItemFlags);
-        empty->setForeground(QColor(QStringLiteral("#888888")));
-    }
+    Motion::switchPage(m_stack, m_stack->widget(1));
+    qobject_cast<QScrollArea *>(m_stack->widget(1))->verticalScrollBar()->setValue(0);
 }
 
 void SessionsProgram::rebuildDetail()
@@ -296,6 +300,7 @@ void SessionsProgram::rebuildDetail()
                 QStringLiteral("yyyy-MM-dd HH:mm")))
             .arg(recordingCountText(static_cast<int>(recordings.size()))));
 
+    m_analyzer->cancelWaveforms();
     m_recordings->clear();
     for (int i = 0; i < recordings.size(); ++i) {
         const RecordingMetadata &m = recordings[i];
@@ -314,8 +319,9 @@ void SessionsProgram::rebuildDetail()
         auto *empty =
             new QListWidgetItem(tr("No recordings in this session"), m_recordings);
         empty->setFlags(Qt::NoItemFlags);
-        empty->setForeground(QColor(QStringLiteral("#888888")));
+        empty->setForeground(Theme::muted);
     }
+    requestVisibleWaveforms();
 
     // Keep the current recording selected if it still exists, else collapse the
     // info/player box.
@@ -324,6 +330,23 @@ void SessionsProgram::rebuildDetail()
     else {
         m_currentRecording = -1;
         m_recordingBox->setVisible(false);
+    }
+}
+
+void SessionsProgram::requestVisibleWaveforms()
+{
+    if (!m_session || m_session->recordings().isEmpty() || !m_recordings->count())
+        return;
+    // Include a partially visible row. An empty vector marks a pending or
+    // unavailable preview so scrolling never queues a second read for it.
+    const int first = m_recordings->verticalScrollBar()->value();
+    const int rows = 1 + m_recordings->maximumHeight() / m_recordings->item(0)->sizeHint().height();
+    for (int row = first; row < std::min(first + rows, m_recordings->count()); ++row) {
+        auto *item = m_recordings->item(row);
+        if (!item->data(kWaveformRole).isValid()) {
+            item->setData(kWaveformRole, QVariant::fromValue(QVector<float>{}));
+            m_analyzer->requestWaveform(*m_session, row);
+        }
     }
 }
 
@@ -345,11 +368,8 @@ void SessionsProgram::promptDeleteSession()
 {
     if (!m_session)
         return;
-    const auto reply = QMessageBox::question(
-        this, tr("Delete session"),
-        tr("Permanently delete session %1 and all its recordings?")
-            .arg(m_session->name()));
-    if (reply != QMessageBox::Yes)
+    if (!TouchDialogs::confirmDelete(this, tr("DELETE SESSION"),
+            tr("Permanently delete %1 and all its recordings?").arg(m_session->name())))
         return;
     m_store->deleteSession(m_session->dir());
     m_session.reset();
@@ -361,17 +381,11 @@ void SessionsProgram::promptDeleteSession()
 void SessionsProgram::promptDeleteAllSessions()
 {
     const QStringList dirs = m_store->listSessionDirs();
-    if (dirs.isEmpty()) {
-        QMessageBox::information(this, tr("Delete all sessions"),
-                                 tr("There are no sessions to delete."));
+    if (dirs.isEmpty())
         return;
-    }
-    const auto reply = QMessageBox::question(
-        this, tr("Delete all sessions"),
-        tr("Permanently delete all %1 sessions and every recording they "
-           "contain? This cannot be undone.")
-            .arg(dirs.size()));
-    if (reply != QMessageBox::Yes)
+    if (!TouchDialogs::confirmDelete(this, tr("DELETE ALL SESSIONS"),
+            tr("Permanently delete all %1 sessions and their recordings? This cannot be undone.")
+                .arg(dirs.size())))
         return;
     for (const QString &dir : dirs)
         m_store->deleteSession(dir);
@@ -386,10 +400,8 @@ void SessionsProgram::promptDeleteRecording(int index)
     if (!m_session || index < 0 || index >= m_session->recordings().size())
         return;
     const QString file = m_session->recordings()[index].file;
-    const auto reply =
-        QMessageBox::question(this, tr("Delete recording"),
-                              tr("Permanently delete %1?").arg(file));
-    if (reply != QMessageBox::Yes)
+    if (!TouchDialogs::confirmDelete(this, tr("DELETE RECORDING"),
+                                     tr("Permanently delete %1?").arg(file)))
         return;
     m_session->removeRecording(index);
     // The list shifts after a delete; drop the selection rather than guess.

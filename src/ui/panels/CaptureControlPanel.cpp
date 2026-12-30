@@ -1,4 +1,5 @@
 #include "ui/panels/CaptureControlPanel.h"
+#include "ui/Theme.h"
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -17,12 +18,6 @@ const auto kFrequencyKey = QStringLiteral("captureProg/frequencyMHz");
 const auto kPeakThresholdKey = QStringLiteral("captureProg/peakThresholdDb");
 const auto kCaptureRangeKey = QStringLiteral("captureProg/rangeKHz");
 const auto kHangTimeKey = QStringLiteral("captureProg/hangTimeMs");
-
-// Filled red STOP look, matched to the FOB capture panel.
-const auto kStopStyle = QStringLiteral(
-    "QPushButton { background:#cc0000; color:#ffffff;"
-    " border:1px solid #990000; font-weight:bold; }"
-    "QPushButton:pressed { background:#990000; }");
 
 } // namespace
 
@@ -90,9 +85,7 @@ CaptureControlPanel::CaptureControlPanel(QWidget *parent)
     autoForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     // Section divider heading the auto-only detection controls.
     auto *autoHeader = new QLabel(tr("Peak detection settings"), m_autoBox);
-    autoHeader->setStyleSheet(
-        QStringLiteral("color:#aaaaaa; font-weight:bold; margin-top:6px; "
-                       "padding-bottom:2px; border-bottom:1px solid #555555;"));
+    Theme::setRole(autoHeader, "section");
     autoForm->addRow(autoHeader);
     autoForm->addRow(tr("Peak level"), m_peakThreshold);
     autoForm->addRow(tr("Capture range"), m_captureRange);
@@ -101,8 +94,8 @@ CaptureControlPanel::CaptureControlPanel(QWidget *parent)
     auto *layout = new QFormLayout(this);
     layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     // Mode and the single arming button up top so they stay in view.
-    layout->addRow(tr("Mode"), m_mode);
     layout->addRow(m_recordButton);
+    layout->addRow(tr("Mode"), m_mode);
     layout->addRow(tr("Frequency"), m_frequency);
     layout->addRow(tr("Sample rate"), m_sampleRate);
     layout->addRow(tr("Bandwidth"), m_bandwidth);
@@ -196,7 +189,7 @@ void CaptureControlPanel::setRunning(bool running)
 {
     m_running = running;
     m_recordButton->setText(running ? tr("STOP") : tr("RECORD"));
-    m_recordButton->setStyleSheet(running ? kStopStyle : QString());
+    Theme::setRole(m_recordButton, running ? "stop" : "primary");
     // Locking the mode while running keeps it consistent with the live capture.
     m_mode->setEnabled(!running);
 }

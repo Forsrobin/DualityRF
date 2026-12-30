@@ -2,6 +2,7 @@
 
 #include <QWidget>
 
+class QButtonGroup;
 class QStackedWidget;
 
 namespace duality {
@@ -22,6 +23,7 @@ public:
 
 private:
     QStackedWidget *m_stack;
+    QButtonGroup *m_group;
 };
 
 } // namespace duality

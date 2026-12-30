@@ -17,7 +17,7 @@ namespace duality {
 class DeviceManager;
 class ScanIndicator;
 
-// The "Devicees" program: the app-wide receiver/transmitter selector. Shows the
+// The "Devices" program: the app-wide receiver/transmitter selector. Shows the
 // discovered devices as two touch-friendly, selectable lists (RX and TX) with
 // an animated scan. It is the single source of truth for device selection —
 // pipelines read selectedRx()/selectedTx() and the program top bars mirror it.

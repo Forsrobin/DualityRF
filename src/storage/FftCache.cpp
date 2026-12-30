@@ -57,13 +57,20 @@ std::optional<QVector<float>> FftCache::lookup(const QString &recordingName) con
     while (!in.atEnd() && in.status() == QDataStream::Ok) {
         quint32 nameLen = 0;
         in >> nameLen;
-        QByteArray name(static_cast<int>(nameLen), Qt::Uninitialized);
+        // A truncated cache must be treated as a miss, before allocating
+        // buffers using incomplete length fields.
+        if (in.status() != QDataStream::Ok || nameLen > file.bytesAvailable())
+            return std::nullopt;
+        QByteArray name(nameLen, Qt::Uninitialized);
         if (in.readRawData(name.data(), name.size()) != name.size())
             return std::nullopt;
         quint32 bins = 0;
         in >> bins;
+        if (in.status() != QDataStream::Ok || bins == 0 ||
+            qint64(bins) * qint64(sizeof(float)) > file.bytesAvailable())
+            return std::nullopt;
         if (QString::fromUtf8(name) == recordingName) {
-            QVector<float> db(static_cast<int>(bins));
+            QVector<float> db(bins);
             for (float &v : db)
                 in >> v;
             if (in.status() != QDataStream::Ok)

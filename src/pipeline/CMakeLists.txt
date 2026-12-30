@@ -1,6 +1,8 @@
 add_library(duality_pipeline STATIC
     CapturePipeline.h
     CapturePipeline.cpp
+    RecordingAnalyzer.h
+    RecordingAnalyzer.cpp
     PlaybackPipeline.h
     PlaybackPipeline.cpp
     TransmitPipeline.h

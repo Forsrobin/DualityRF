@@ -16,9 +16,9 @@ all data lives in local session directories.
    never touches raw sample streams.
 3. **Modular static libraries.** Each layer is a CMake target with explicit,
    one-directional dependencies. Lower layers never include Qt Widgets.
-4. **ARM portability.** No x86 intrinsics, no assumption about GPU; waterfall
-   rendering is a plain QImage scroll; FFT sizes and averaging are
-   configurable to fit a Raspberry Pi.
+4. **ARM portability.** CPU-based drawing works on the Pi. A circular
+   QImage holds at most 320 × 512 pixels of waterfall history. Narrow
+   peaks survive the reduction to display resolution.
 
 ## Module dependency diagram
 
@@ -216,27 +216,25 @@ See [STORAGE.md](STORAGE.md).
 
 ## UI
 
-See [UI.md](UI.md) for the full design. In brief: the UI is a **home-grid
-launcher** (`HomePage`) of program tiles rather than a dock/menu layout. A
-boot `SplashPage`, the home grid, and each program are pages of one
-`QStackedWidget` in `MainWindow`; a `ProgramScreen` wraps every program with a
-slim back-bar. `MainWindow` owns the application services (device manager,
-session store, pipelines) and wires them to the program panels.
+[UI.md](UI.md) covers the 320 × 480 interface. `MainWindow` owns the device
+manager, session store, pipelines and offline analyzer. Its
+`setupNavigation` registers the launcher, splash and program screens in a
+`QStackedWidget`. `wireCapture`, `wireSessions` and `wireStandalonePrograms`
+connect the controls to application services. Screen pointers preserve
+navigation and leave handlers when the launcher order changes.
 
-`src/ui/` is organized by role so the layers stay discoverable:
+| Under `src/ui/` | Responsibility |
+| --- | --- |
+| `Theme`, `SplashPage`, `HomePage`, `ProgramScreen` | Theme, startup, launcher and shared header |
+| `components/` | Artwork, motion, device selectors, keypad, notices and buttons |
+| `widgets/` | Live and offline spectrum and waterfall rendering |
+| `panels/` | Shared program layouts, capture and playback forms, session list and visualization tabs |
+| `programs/` | Screen composition, view state and user actions |
 
-```
-src/ui/               Theme, MainWindow, HomePage, SplashPage, ProgramScreen (app + screens)
-src/ui/components/     FlowLayout, HazardButton, ToastManager (reusable widgets)
-src/ui/widgets/        SpectrumWidget, WaterfallWidget (visualizations)
-src/ui/panels/         DevicePanel, CapturePanel, TransmitPanel, PlaybackPanel,
-                       SessionBrowser, VizPanel (FOB control panels)
-src/ui/programs/       FobProgram, JamProgram, DebugProgram, InfoProgram
-```
-
-Programs are modular: a new one is a `QWidget` in `programs/` registered with a
-single `MainWindow::addProgram(name, icon, widget)` call (adds the home tile
-and the back-barred stack page).
+`Motion::switchPage` keeps leave handlers synchronous and animates a
+snapshot of the outgoing page. `DebugProgram` sends recording selections
+to `pipeline/RecordingAnalyzer`. The analyzer queues offline work and
+returns only the latest comparison to the UI.
 
 ## CMake structure
 
@@ -249,6 +247,7 @@ src/dsp/CMakeLists.txt      duality_dsp      (STATIC)
 src/storage/CMakeLists.txt  duality_storage  (STATIC)
 src/pipeline/CMakeLists.txt duality_pipeline (STATIC)
 src/ui/CMakeLists.txt       duality_ui       (STATIC, grouped by components/widgets/panels/programs)
+tests/UiTest.cpp            duality_tests    (optional Qt Test target with BUILD_TESTING=ON)
 ```
 
 Each target uses `target_link_libraries` with visibility keywords and

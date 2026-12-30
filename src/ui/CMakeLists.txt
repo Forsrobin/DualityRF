@@ -12,8 +12,12 @@ add_library(duality_ui STATIC
     MainWindow.cpp
 
     # Reusable components
-    components/FlowLayout.h
-    components/FlowLayout.cpp
+    components/Artwork.h
+    components/Artwork.cpp
+    components/Motion.h
+    components/Motion.cpp
+    components/TouchDialogs.h
+    components/TouchDialogs.cpp
     components/HazardButton.h
     components/HazardButton.cpp
     components/ToastManager.h
@@ -34,6 +38,8 @@ add_library(duality_ui STATIC
     widgets/WaterfallWidget.cpp
 
     # Control panels
+    panels/ProgramLayout.h
+    panels/ProgramLayout.cpp
     panels/ICaptureControls.h
     panels/CapturePanel.h
     panels/CapturePanel.cpp

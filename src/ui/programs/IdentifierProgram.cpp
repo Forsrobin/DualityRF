@@ -1,6 +1,11 @@
 #include "ui/programs/IdentifierProgram.h"
 
+#include "ui/Theme.h"
+#include "ui/components/Artwork.h"
+#include "ui/components/Motion.h"
+
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QFont>
 #include <QFontMetrics>
 #include <QLabel>
@@ -38,11 +43,7 @@ constexpr std::array<Band, 5> kBands{{
 }};
 } // namespace
 
-// A pure eye-candy "radar" widget: concentric rings pulse outward from the
-// centre while a sweep line rotates over them, in the app's monochrome pixel
-// look. Runs a repaint timer only while active so an idle screen costs nothing.
-// No Q_OBJECT: it declares no signals/slots (the timer drives update() through
-// a lambda), so it needs no moc.
+// Only the searching page runs a continuous animation.
 class SearchAnimation : public QWidget {
 public:
   explicit SearchAnimation(QWidget *parent = nullptr) : QWidget(parent) {
@@ -50,7 +51,6 @@ public:
     m_timer = new QTimer(this);
     m_timer->setInterval(33); // ~30 fps
     QObject::connect(m_timer, &QTimer::timeout, this, [this] {
-      m_phase += 0.05;
       update();
     });
   }
@@ -58,8 +58,10 @@ public:
   void setActive(bool on) {
     if (on == m_timer->isActive())
       return;
-    if (on)
+    if (on) {
+      m_elapsed.start();
       m_timer->start();
+    }
     else
       m_timer->stop();
     update();
@@ -69,20 +71,26 @@ protected:
   void paintEvent(QPaintEvent *) override {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.fillRect(rect(), Qt::black);
+    p.fillRect(rect(), Theme::base);
 
     const QPointF c = rect().center();
     const double maxR = 0.5 * std::min(width(), height()) - 4.0;
     if (maxR <= 0.0)
       return;
 
+    const double phase = m_elapsed.isValid() ? m_elapsed.elapsed() / 2200. : 0.;
+    p.setPen(QPen(Theme::edge, 1));
+    for (int i = 1; i <= 4; ++i)
+      p.drawEllipse(c, i * maxR / 4, i * maxR / 4);
+    p.drawLine(c - QPointF(maxR, 0), c + QPointF(maxR, 0));
+    p.drawLine(c - QPointF(0, maxR), c + QPointF(0, maxR));
     // Three rings expanding outward, each fading as it grows, then recycling.
     constexpr int kRings = 3;
     for (int i = 0; i < kRings; ++i) {
-      double t = std::fmod(m_phase + double(i) / kRings, 1.0);
+      double t = std::fmod(phase + double(i) / kRings, 1.0);
       const double r = t * maxR;
       const int alpha = static_cast<int>(220 * (1.0 - t));
-      QPen pen(QColor(255, 255, 255, alpha));
+      QPen pen(Theme::faded(Theme::rx, alpha / 2));
       pen.setWidth(2);
       p.setPen(pen);
       p.setBrush(Qt::NoBrush);
@@ -90,30 +98,30 @@ protected:
     }
 
     // Rotating sweep line with a faint trailing wedge, like a radar hand.
-    const double angle = m_phase * 2.0 * M_PI;
+    const double angle = phase * 2.0 * M_PI;
     QPainterPath wedge;
     wedge.moveTo(c);
     wedge.arcTo(QRectF(c.x() - maxR, c.y() - maxR, 2 * maxR, 2 * maxR),
                 -qRadiansToDegrees(angle), 28.0);
     wedge.closeSubpath();
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(255, 255, 255, 40));
+    p.setBrush(Theme::faded(Theme::rx, 50));
     p.drawPath(wedge);
 
-    QPen hand(QColor(255, 255, 255, 220));
+    QPen hand(Theme::rx);
     hand.setWidth(2);
     p.setPen(hand);
     p.drawLine(c, c + QPointF(std::cos(angle) * maxR, std::sin(angle) * maxR));
 
     // A steady centre dot so the origin reads even between pulses.
     p.setPen(Qt::NoPen);
-    p.setBrush(Qt::white);
+    p.setBrush(Theme::accent);
     p.drawEllipse(c, 3.0, 3.0);
   }
 
 private:
   QTimer *m_timer;
-  double m_phase = 0.0;
+  QElapsedTimer m_elapsed;
 };
 
 // The "signal found" splash: a targeting reticle snaps shut around the detected
@@ -127,9 +135,10 @@ public:
     m_timer = new QTimer(this);
     m_timer->setInterval(33); // ~30 fps
     QObject::connect(m_timer, &QTimer::timeout, this, [this] {
-      m_t += 0.033;
-      if (m_lock < 1.0)
-        m_lock = std::min(1.0, m_lock + 0.033 / kLockSeconds);
+      m_t = m_elapsed.elapsed() / 1000.;
+      m_lock = std::min(1., m_t / kLockSeconds);
+      if (m_t > 1.6)
+        m_timer->stop();
       update();
     });
   }
@@ -138,6 +147,7 @@ public:
   void setDetection(double frequencyHz, float powerDb) {
     m_freqHz = frequencyHz;
     m_powerDb = powerDb;
+    m_elapsed.start();
     m_t = 0.0;
     m_lock = 0.0;
     m_timer->start();
@@ -150,7 +160,7 @@ protected:
   void paintEvent(QPaintEvent *) override {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.fillRect(rect(), Qt::black);
+    p.fillRect(rect(), Theme::base);
 
     const QPointF c = rect().center();
     // Smoothstep the lock 0..1 so the reticle decelerates as it settles.
@@ -163,7 +173,7 @@ protected:
     const double bx = boxW + slide;
     const double by = boxH + slide;
     const double arm = 16.0;
-    QPen bracket(QColor(255, 255, 255, int(70 + 185 * e)));
+    QPen bracket(Theme::faded(Theme::accent, int(70 + 185 * e)));
     bracket.setWidth(2);
     p.setPen(bracket);
     const QPointF corners[4] = {{c.x() - bx, c.y() - by},
@@ -179,7 +189,7 @@ protected:
 
     // Breathing ellipse behind the read-out, fading in with the lock.
     const double breathe = 0.5 + 0.5 * std::sin(m_t * 3.0);
-    QPen ring(QColor(255, 255, 255, int((25 + 45 * breathe) * e)));
+    QPen ring(Theme::faded(Theme::rx, int((25 + 45 * breathe) * e)));
     ring.setWidth(2);
     p.setPen(ring);
     p.setBrush(Qt::NoBrush);
@@ -191,10 +201,10 @@ protected:
     tag.setBold(true);
     tag.setPixelSize(12);
     p.setFont(tag);
-    p.setPen(QColor(255, 255, 255, int(255 * e)));
+    p.setPen(Theme::faded(Theme::paper, int(255 * e)));
     p.drawText(QRectF(0, c.y() - by - 22, width(), 18),
                Qt::AlignHCenter | Qt::AlignVCenter,
-               QStringLiteral("◈ SIGNAL LOCKED ◈"));
+               QStringLiteral("SIGNAL LOCKED"));
 
     // The big centre-frequency read-out; shrinks to fit a wide value.
     const QString number = QString::number(m_freqHz / 1e6, 'f', 3);
@@ -208,13 +218,13 @@ protected:
       fm = QFontMetrics(big);
     }
     p.setFont(big);
-    p.setPen(QColor(255, 255, 255, int(255 * e)));
+    p.setPen(Theme::faded(Theme::paper, int(255 * e)));
     p.drawText(QRectF(0, c.y() - boxH, width(), boxH), Qt::AlignCenter, number);
 
     QFont unit = font();
     unit.setPixelSize(14);
     p.setFont(unit);
-    p.setPen(QColor(200, 200, 200, int(255 * e)));
+    p.setPen(Theme::faded(Theme::accent, int(255 * e)));
     p.drawText(QRectF(0, c.y() + boxH - 22, width(), 18), Qt::AlignHCenter,
                QStringLiteral("MHz"));
 
@@ -232,9 +242,9 @@ protected:
     for (int i = 0; i < kSeg; ++i) {
       const QRectF seg(x, y, segW, segH);
       if (i < lit) {
-        p.fillRect(seg, Qt::white);
+        p.fillRect(seg, Theme::rx);
       } else {
-        p.setPen(QColor(90, 90, 90));
+        p.setPen(Theme::edge);
         p.setBrush(Qt::NoBrush);
         p.drawRect(seg);
       }
@@ -243,7 +253,7 @@ protected:
     QFont lvl = font();
     lvl.setPixelSize(12);
     p.setFont(lvl);
-    p.setPen(QColor(255, 255, 255, int(255 * e)));
+    p.setPen(Theme::faded(Theme::paper, int(255 * e)));
     p.drawText(QRectF(0, y + segH + 3, width(), 16), Qt::AlignHCenter,
                QStringLiteral("%1 dB").arg(double(m_powerDb), 0, 'f', 1));
   }
@@ -251,6 +261,7 @@ protected:
 private:
   static constexpr double kLockSeconds = 0.55;
   QTimer *m_timer;
+  QElapsedTimer m_elapsed;
   double m_t = 0.0;
   double m_lock = 0.0;
   double m_freqHz = 0.0;
@@ -282,6 +293,9 @@ IdentifierProgram::IdentifierProgram(QWidget *parent)
   idleLayout->setSpacing(10);
   idleLayout->addStretch(1);
 
+  auto *mark = new QLabel(idle);
+  mark->setPixmap(Art::icon(Art::Glyph::Identifier, 52, Theme::accent));
+  idleLayout->addWidget(mark, 0, Qt::AlignCenter);
   auto *bandLabel = new QLabel(tr("BAND"), idle);
   bandLabel->setAlignment(Qt::AlignCenter);
   idleLayout->addWidget(bandLabel);
@@ -293,12 +307,9 @@ IdentifierProgram::IdentifierProgram(QWidget *parent)
   idleLayout->addWidget(m_threshold);
 
   idleLayout->addSpacing(12);
-  // The one big action: a tall square-ish START in the centre.
-  m_startButton->setMinimumHeight(88);
-  QFont startFont = m_startButton->font();
-  startFont.setPointSize(startFont.pointSize() + 12);
-  startFont.setBold(true);
-  m_startButton->setFont(startFont);
+  Theme::setRole(m_startButton, "primary");
+  m_startButton->setObjectName(QStringLiteral("scanStart"));
+  Theme::setRole(m_stopButton, "stop");
   m_startButton->setCursor(Qt::PointingHandCursor);
   idleLayout->addWidget(m_startButton);
   idleLayout->addStretch(2);
@@ -311,10 +322,7 @@ IdentifierProgram::IdentifierProgram(QWidget *parent)
   searchLayout->addWidget(m_animation, 1);
   auto *searchingLabel = new QLabel(tr("SEARCHING…"), searching);
   searchingLabel->setAlignment(Qt::AlignCenter);
-  QFont searchFont = searchingLabel->font();
-  searchFont.setPointSize(searchFont.pointSize() + 4);
-  searchFont.setBold(true);
-  searchingLabel->setFont(searchFont);
+  Theme::setRole(searchingLabel, "title");
   searchLayout->addWidget(searchingLabel);
   m_stopButton->setMinimumHeight(44);
   m_stopButton->setCursor(Qt::PointingHandCursor);
@@ -332,6 +340,7 @@ IdentifierProgram::IdentifierProgram(QWidget *parent)
   m_resetButton->setMinimumHeight(44);
   m_resetButton->setCursor(Qt::PointingHandCursor);
   auto *foundStop = new QPushButton(tr("STOP"), found);
+  Theme::setRole(foundStop, "stop");
   foundStop->setMinimumHeight(44);
   foundStop->setCursor(Qt::PointingHandCursor);
   foundButtons->addWidget(m_resetButton);
@@ -366,7 +375,7 @@ QString IdentifierProgram::infoText() {
       "the level, shows the signal's centre frequency in big text.</p>"
       "<p><b>How to use</b></p>"
       "<ol>"
-      "<li>In <b>DEVICEES</b>, select a <b>receiver</b>.</li>"
+      "<li>In <b>DEVICES</b>, select a <b>receiver</b>.</li>"
       "<li><b>Band</b> — one of the common ISM bands to scan.</li>"
       "<li><b>Peak level</b> — the trigger, in the same dB scale as the "
       "detector. Signals stronger than this are reported; the default is "
@@ -392,7 +401,7 @@ float IdentifierProgram::thresholdDb() const {
 }
 
 void IdentifierProgram::showPage(Page page) {
-  m_pages->setCurrentIndex(static_cast<int>(page));
+  Motion::switchPage(m_pages, m_pages->widget(static_cast<int>(page)), page == Page::Idle);
   m_animation->setActive(page == Page::Searching);
   // The found splash is (re)started by showDetection(); just make sure its
   // repaint timer is idle whenever that page is not showing.

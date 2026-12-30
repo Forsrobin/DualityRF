@@ -21,11 +21,11 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    void ensureImage(int bins);
-    void writeRow(int y, const QVector<float> &db);
+    void writeRow(const QVector<float> &db);
 
     QImage m_image;
-    int m_nextRow = 0;
+    int m_bins = 0;
+    int m_newest = 0;
     int m_filledRows = 0;
 
     static constexpr int kHistory = 512;

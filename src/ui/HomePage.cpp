@@ -1,178 +1,156 @@
 #include "ui/HomePage.h"
 
 #include "core/Version.h"
+#include "ui/Theme.h"
 #include "ui/components/DeviceBadge.h"
 
-#include <QDateTime>
 #include <QGridLayout>
-#include <QHBoxLayout>
-#include <QIcon>
 #include <QLabel>
-#include <QPixmap>
-#include <QSize>
-#include <QSizePolicy>
+#include <QPainter>
+#include <QPushButton>
+#include <QTime>
 #include <QTimer>
-#include <QToolButton>
-#include <QVBoxLayout>
+#include <QVariantAnimation>
 
 namespace duality {
 
+namespace {
+class ProgramKey : public QAbstractButton {
+public:
+    ProgramKey(const QString &title, Art::Glyph glyph, int number, QWidget *parent)
+        : QAbstractButton(parent), m_serial(QStringLiteral("%1").arg(number, 2, 10, QLatin1Char('0'))),
+          m_mark(Art::icon(glyph, 32, Theme::accent)), m_pressed(Art::icon(glyph, 32, Theme::base))
+    {
+        setText(title);
+        setObjectName(QStringLiteral("programKey"));
+        setCursor(Qt::PointingHandCursor);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        m_lift.setDuration(145);
+        m_lift.setStartValue(1.);
+        m_lift.setEndValue(0.);
+        m_lift.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&m_lift, &QVariantAnimation::valueChanged, this, [this] { update(); });
+        connect(this, &QAbstractButton::released, &m_lift, [this] { m_lift.start(); });
+    }
+
+    QSize sizeHint() const override { return {92, 64}; }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        const int w = width() - 1, h = height() - 1;
+        const QPolygon plate{{0, 0}, {w - 8, 0}, {w, 8}, {w, h}, {0, h}};
+        QLinearGradient metal(0, 0, 0, h);
+        metal.setColorAt(0, QColor("#333340"));
+        metal.setColorAt(1, QColor("#1c1c25"));
+        p.setPen(isDown() ? Theme::accent : Theme::edge);
+        p.setBrush(isDown() ? QBrush(Theme::accent) : QBrush(metal));
+        p.drawPolygon(plate);
+        if (!isDown()) {
+            p.setPen(QColor("#636174"));
+            p.drawLine(1, 0, w - 9, 0);
+            p.setPen(QColor("#111117"));
+            p.drawLine(1, h - 1, w - 1, h - 1);
+        }
+        p.setFont(Theme::mono(10));
+        p.setPen(isDown() ? Theme::base : QColor("#aaa7bb"));
+        p.drawText(6, 14, m_serial);
+        const auto lift = m_lift.state() == QAbstractAnimation::Running ? m_lift.currentValue().toReal() : 0.;
+        p.translate(0, isDown() ? 2 : qRound(2 * lift));
+        p.drawPixmap((width() - 32) / 2, (height() - 53) / 2, isDown() ? m_pressed : m_mark);
+        p.setFont(Theme::display(14));
+        p.setPen(isDown() ? Theme::base : Theme::paper);
+        p.drawText(QRect(0, height() / 2 + 8, width(), 21), Qt::AlignCenter, text());
+        if (hasFocus() && testAttribute(Qt::WA_KeyboardFocusChange))
+            p.fillRect(0, h - 2, width(), 3, Theme::accent);
+    }
+
+private:
+    QString m_serial;
+    QPixmap m_mark, m_pressed;
+    QVariantAnimation m_lift;
+};
+} // namespace
+
 HomePage::HomePage(QWidget *parent)
-    : QWidget(parent)
-    , m_grid(new QGridLayout)
-    , m_clock(new QLabel(this))
-    , m_txBadge(new DeviceBadge(QStringLiteral("TX"), QStringLiteral("#c0392b"),
-                                this))
-    , m_rxBadge(new DeviceBadge(QStringLiteral("RX"), QStringLiteral("#2c6fbf"),
-                                this))
+    : QWidget(parent), m_grid(new QGridLayout), m_clock(new QLabel(this)),
+      m_tick(new QTimer(this)),
+      m_txBadge(new DeviceBadge(DeviceBadge::Direction::Tx, this)),
+      m_rxBadge(new DeviceBadge(DeviceBadge::Direction::Rx, this))
 {
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
-
-    // Slim top bar matching the program screens (but with no back arrow): the
-    // selected TX/RX device badges on the right, above the logo header.
-    auto *topBar = new QWidget(this);
-    topBar->setObjectName(QStringLiteral("homeTopBar"));
-    topBar->setFixedHeight(30);
-    topBar->setStyleSheet(
-        QStringLiteral("#homeTopBar { border-bottom: 1px solid #ffffff; }"));
-    auto *topRow = new QHBoxLayout(topBar);
-    topRow->setContentsMargins(4, 2, 6, 2);
-    topRow->setSpacing(6);
-    topRow->addStretch(1);
-    connect(m_txBadge, &DeviceBadge::clicked, this, &HomePage::txClicked);
-    connect(m_rxBadge, &DeviceBadge::clicked, this, &HomePage::rxClicked);
-    topRow->addWidget(m_txBadge);
-    topRow->addWidget(m_rxBadge);
-    root->addWidget(topBar);
-
-    // Header band: logo + bold wordmark across the top, above the tiles.
-    auto *header = new QWidget(this);
-    header->setObjectName(QStringLiteral("homeHeader"));
-    header->setFixedHeight(kHeaderHeight);
-    header->setStyleSheet(
-        QStringLiteral("#homeHeader { border-bottom: 1px solid #ffffff; }"));
-    auto *headerRow = new QHBoxLayout(header);
-    headerRow->setContentsMargins(0, 0, 0, 0);
-    headerRow->setSpacing(10);
-    headerRow->addStretch(1);
-
-    const QString headerLabelStyle =
-        QStringLiteral("background: transparent; border: none;");
-    auto *logo = new QLabel(header);
-    logo->setPixmap(QPixmap(QStringLiteral(":/assets/logo.png"))
-                        .scaledToHeight(44, Qt::SmoothTransformation));
-    logo->setStyleSheet(headerLabelStyle);
-    headerRow->addWidget(logo);
-
-    auto *title = new QLabel(QStringLiteral("DualityRF"), header);
-    title->setStyleSheet(headerLabelStyle +
-                         QStringLiteral(" font-weight: bold; font-size: 22px;"));
-    headerRow->addWidget(title);
-    headerRow->addStretch(1);
+    auto *header = new QLabel(this);
+    header->setAccessibleName(QStringLiteral("Duality RF"));
+    header->setPixmap(Art::banner());
+    header->setFixedHeight(82);
     root->addWidget(header);
 
-    // Program grid: fixed-height tiles pinned to the top, three per row.
-    m_grid->setContentsMargins(0, 0, 0, 0);
-    m_grid->setSpacing(0);
-    for (int col = 0; col < kColumns; ++col)
-        m_grid->setColumnStretch(col, 1);
-    root->addLayout(m_grid);
-    root->addStretch(1); // keep tiles top-aligned, footer at the bottom
+    auto *devices = new QHBoxLayout;
+    devices->setSpacing(2);
+    devices->addWidget(m_rxBadge, 1);
+    devices->addWidget(m_txBadge, 1);
+    root->addLayout(devices);
+    connect(m_txBadge, &DeviceBadge::clicked, this, &HomePage::txClicked);
+    connect(m_rxBadge, &DeviceBadge::clicked, this, &HomePage::rxClicked);
 
-    // Footer: version on the left, live clock on the right.
-    auto *footer = new QWidget(this);
-    footer->setObjectName(QStringLiteral("homeFooter"));
-    footer->setFixedHeight(kFooterHeight);
-    footer->setStyleSheet(
-        QStringLiteral("#homeFooter { border-top: 1px solid #ffffff; }"));
-    auto *footerRow = new QHBoxLayout(footer);
-    footerRow->setContentsMargins(8, 0, 8, 0);
+    m_grid->setContentsMargins(7, 7, 7, 7);
+    m_grid->setSpacing(5);
+    root->addLayout(m_grid, 1);
 
-    // Transparent labels so they don't paint over the footer's top border.
-    const QString footerLabelStyle =
-        QStringLiteral("background: transparent; border: none;");
-    auto *version = new QLabel(
-        QStringLiteral("v%1").arg(QLatin1String(kVersion)), footer);
-    version->setStyleSheet(footerLabelStyle);
-    footerRow->addWidget(version);
-    footerRow->addStretch(1);
-    m_clock->setStyleSheet(footerLabelStyle);
-    m_clock->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    footerRow->addWidget(m_clock);
-    root->addWidget(footer);
+    auto *footer = new QHBoxLayout;
+    footer->setContentsMargins(10, 0, 7, 6);
+    footer->setSpacing(7);
+    auto *dial = new QLabel(this);
+    dial->setPixmap(Art::icon(Art::Glyph::Clock, 16, Theme::accent));
+    footer->addWidget(dial);
+    m_clock->setObjectName(QStringLiteral("clockReadout"));
+    footer->addWidget(m_clock);
+    footer->addStretch();
+    auto *version = new QLabel(QStringLiteral("v%1").arg(QLatin1String(kVersion)), this);
+    version->setObjectName(QStringLiteral("versionLabel"));
+    Theme::setRole(version, "muted");
+    footer->addWidget(version);
+    footer->addStretch();
+    auto *exit = new QPushButton(Art::icon(Art::Glyph::Power, 16, Theme::tx), tr("EXIT"), this);
+    exit->setObjectName(QStringLiteral("exitButton"));
+    exit->setCursor(Qt::PointingHandCursor);
+    exit->setFixedSize(75, 32);
+    connect(exit, &QPushButton::clicked, this, &HomePage::exitRequested);
+    footer->addWidget(exit);
+    root->addLayout(footer);
 
-    // Tick the clock once a second (HH:MM:SS).
-    const auto tick = [this] {
-        m_clock->setText(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")));
-    };
-    tick();
-    auto *timer = new QTimer(this);
-    connect(timer, &QTimer::timeout, this, tick);
-    timer->start(1000);
+    connect(m_tick, &QTimer::timeout, this, &HomePage::updateClock);
 }
 
-QToolButton *HomePage::createTile(const QString &text)
+QAbstractButton *HomePage::addProgram(const QString &name, Art::Glyph glyph)
 {
-    auto *tile = new QToolButton(this);
-    tile->setText(text);
-    tile->setIconSize(QSize(28, 28));
-    tile->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-    tile->setCursor(Qt::PointingHandCursor);
-    // Fill the cell in both directions; the grid row (set to kTileHeight below)
-    // fixes the height, so every tile is exactly the same size regardless of
-    // whether it carries an icon (EXIT does not).
-    tile->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    const int index = m_grid->count();
+    auto *tile = new ProgramKey(name, glyph, index + 1, this);
+    m_grid->addWidget(tile, index / 3, index % 3);
     return tile;
 }
 
-void HomePage::placeTile(QToolButton *tile)
+void HomePage::showEvent(QShowEvent *event)
 {
-    const int row = m_count / kColumns;
-    m_grid->addWidget(tile, row, m_count % kColumns);
-    // Pin the row height so tiles never grow to their content size hint (which
-    // differs between icon and text-only tiles).
-    m_grid->setRowMinimumHeight(row, kTileHeight);
-    ++m_count;
+    QWidget::showEvent(event);
+    updateClock();
+    m_tick->start(1000);
 }
 
-void HomePage::addProgram(const QString &name, const QString &iconPath)
+void HomePage::hideEvent(QHideEvent *event)
 {
-    auto *tile = createTile(name);
-    tile->setIcon(QIcon(iconPath));
-    // White tile, gray border, black text (inverse of the default button).
-    tile->setStyleSheet(QStringLiteral(
-        "QToolButton { background: #ffffff; color: #000000;"
-        " border: 1px solid #808080; }"
-        "QToolButton:pressed { background: #d0d0d0; }"));
-
-    const int index = m_count;
-    connect(tile, &QToolButton::clicked, this,
-            [this, index] { emit programActivated(index); });
-    placeTile(tile);
+    m_tick->stop();
+    QWidget::hideEvent(event);
 }
 
-void HomePage::addExitTile()
+void HomePage::updateClock()
 {
-    auto *tile = createTile(QStringLiteral("EXIT"));
-    tile->setStyleSheet(QStringLiteral(
-        "QToolButton { background: #cc0000; color: #ffffff;"
-        " border: 1px solid #990000; font-weight: bold; }"
-        "QToolButton:pressed { background: #990000; }"));
-
-    connect(tile, &QToolButton::clicked, this, &HomePage::exitRequested);
-    placeTile(tile);
+    m_clock->setText(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")));
 }
 
-void HomePage::setTxName(const QString &name)
-{
-    m_txBadge->setDeviceName(name);
-}
-
-void HomePage::setRxName(const QString &name)
-{
-    m_rxBadge->setDeviceName(name);
-}
+void HomePage::setTxName(const QString &name) { m_txBadge->setDeviceName(name); }
+void HomePage::setRxName(const QString &name) { m_rxBadge->setDeviceName(name); }
 
 } // namespace duality

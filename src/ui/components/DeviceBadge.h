@@ -1,34 +1,23 @@
 #pragma once
 
-#include <QFrame>
-
-class QLabel;
+#include <QAbstractButton>
 
 namespace duality {
 
-// A compact, clickable device indicator for the program top bar: a colored tag
-// ("TX" red, "RX" blue) followed by a trimmed device name (or "—" when none is
-// selected). Tapping anywhere on it emits clicked().
-class DeviceBadge : public QFrame {
+class DeviceBadge : public QAbstractButton {
     Q_OBJECT
 public:
-    // `color` is any CSS color for the tag background (e.g. "#c0392b").
-    DeviceBadge(const QString &tag, const QString &color,
-                QWidget *parent = nullptr);
-
-    // Empty name renders as a dim placeholder.
+    enum class Direction { Rx, Tx };
+    explicit DeviceBadge(Direction direction, QWidget *parent = nullptr);
     void setDeviceName(const QString &name);
-
-signals:
-    void clicked();
+    QSize sizeHint() const override;
 
 protected:
-    void mousePressEvent(QMouseEvent *event) override;
+    void paintEvent(QPaintEvent *) override;
 
 private:
-    QLabel *m_name;
-
-    static constexpr int kMaxNameChars = 8;
+    Direction m_direction;
+    QString m_name;
 };
 
 } // namespace duality

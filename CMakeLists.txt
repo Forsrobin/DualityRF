@@ -17,3 +17,13 @@ pkg_check_modules(FFTW REQUIRED IMPORTED_TARGET fftw3f)
 add_compile_options(-Wall -Wextra)
 
 add_subdirectory(src)
+
+option(BUILD_TESTING "Build the offscreen Qt regression tests" OFF)
+if(BUILD_TESTING)
+    enable_testing()
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(duality_tests tests/UiTest.cpp src/resources.qrc)
+    target_link_libraries(duality_tests PRIVATE duality_ui Qt6::Test)
+    add_test(NAME duality_tests COMMAND duality_tests)
+    set_tests_properties(duality_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()

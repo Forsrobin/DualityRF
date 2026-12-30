@@ -4,10 +4,12 @@
 #include "dsp/SpectrumProcessor.h"
 #include "pipeline/CapturePipeline.h"
 #include "pipeline/PlaybackPipeline.h"
+#include "pipeline/RecordingAnalyzer.h"
 #include "pipeline/RepeaterPipeline.h"
 #include "pipeline/TransmitPipeline.h"
 #include "sdr/DeviceManager.h"
 #include "storage/SessionStore.h"
+#include "ui/components/Artwork.h"
 
 #include <QMainWindow>
 #include <QVector>
@@ -35,7 +37,6 @@ class PlaybackPanel;
 class ProgramScreen;
 class SessionList;
 class SessionsProgram;
-class SplashPage;
 class SpectrumWidget;
 class ToastManager;
 class TransmitPanel;
@@ -47,13 +48,13 @@ class IdentifierProgram;
 class WaterfallWidget;
 
 // Owns the application services (device manager, session store, pipelines)
-// and hosts the programs (FOB, Devicees, Jam, Debug, About) on a home-grid
-// launcher, wiring their panels to the pipelines. The Devicees program is the
+// and hosts the programs on a home-grid
+// launcher, wiring their panels to the pipelines. The Devices program is the
 // app-wide device selector; each program's top bar shows and links to it.
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    MainWindow();
+    explicit MainWindow(bool discoverDevices = true);
     ~MainWindow() override;
 
 protected:
@@ -68,14 +69,19 @@ private slots:
                        SampleFormat format, double speed, bool repeat);
 
 private:
+    void setupNavigation();
+    void wireCapture();
+    void wireSessions();
+    void wireStandalonePrograms();
+
     // Registers a program: adds a tile to the home grid and pushes `content`
     // (wrapped in a back-bar) onto the stack. Returns the wrapped screen.
-    ProgramScreen *addProgram(const QString &name, const QString &iconPath,
+    ProgramScreen *addProgram(const QString &name, Art::Glyph glyph,
                               QWidget *content);
 
-    // Which device section the Devicees program should reveal when opened.
+    // Which device section the Devices program should reveal when opened.
     enum class DeviceFocus { None, Rx, Tx };
-    // Switch to the Devicees program, remembering the current screen so its
+    // Switch to the Devices program, remembering the current screen so its
     // back arrow returns here. No-op if already on it.
     void openDevices(DeviceFocus focus);
     // Switch to the Sessions manager, remembering the current screen for its
@@ -91,7 +97,6 @@ private:
     void setActiveCapture(ICaptureControls *controls, bool allowTx);
     // Refresh every session browser (FOB + CAPTURE) after the store changes.
     void refreshBrowsers();
-    void cacheRecordingSpectrum(const RecordingMetadata &meta);
     void updateCaptureRangeOverlay();
     // Opens the transmitter and starts the concurrent waveform on the given
     // capture channel; returns false if it could not start.
@@ -155,6 +160,7 @@ private:
     // Services
     DeviceManager m_deviceManager;
     SessionStore m_store;
+    RecordingAnalyzer m_analyzer;
     std::unique_ptr<Session> m_session;
     SpectrumProcessor m_spectrumProcessor;
     SpectrumProcessor m_jamProcessor; // live spectrum for the Jam program monitor
@@ -204,7 +210,6 @@ private:
 
     // Views
     QStackedWidget *m_stack;
-    SplashPage *m_splash;
     HomePage *m_home;
     FobProgram *m_fobProgram;
     // Live spectrum/waterfall views to broadcast each frame to — the FOB and
@@ -259,14 +264,12 @@ private:
     static constexpr auto kIdentifyMaxBurst = std::chrono::milliseconds(3000);
     // App-wide device selector; the pipelines read its selection.
     DevicesProgram *m_devicesProgram;
-    int m_devicesIndex = -1;        // stack index of the Devicees screen
-    int m_devicesReturnIndex = 0;   // where its back arrow returns to
+    ProgramScreen *m_devicesScreen = nullptr;
+    QWidget *m_devicesReturn = nullptr;
     // Every program's back-bar, so device badges can be refreshed in one pass.
     QVector<ProgramScreen *> m_programScreens;
     ToastManager *m_toasts;
 
-    static constexpr int kWindowWidth = 320;
-    static constexpr int kWindowHeight = 480;
 
     // FOB panels — owned by m_fobProgram, aliased here for pipeline wiring.
     CapturePanel *m_capturePanel;
@@ -281,10 +284,8 @@ private:
 
     // Full session manager, opened from the home grid or a session tile.
     SessionsProgram *m_sessionsProgram = nullptr;
-    int m_sessionsIndex = -1;      // stack index of the Sessions screen
-    int m_sessionsReturnIndex = 0; // where its back arrow returns to
-    // Playback panel currently driving the shared pipeline (FOB or Sessions).
-    PlaybackPanel *m_activePlayback = nullptr;
+    ProgramScreen *m_sessionsScreen = nullptr;
+    QWidget *m_sessionsReturn = nullptr;
     // Controls currently driving the pipeline (FOB or CAPTURE panel) and whether
     // that source may use concurrent TX / replay (FOB only).
     ICaptureControls *m_activeCapture = nullptr;

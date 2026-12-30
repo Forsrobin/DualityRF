@@ -1,34 +1,34 @@
 #include "ui/MainWindow.h"
 
-#include "dsp/SpectrumAccumulator.h"
-#include "storage/IqFileReader.h"
+#include "ui/HomePage.h"
+#include "ui/ProgramScreen.h"
+#include "ui/SplashPage.h"
+#include "ui/Theme.h"
+#include "ui/components/Motion.h"
+#include "ui/components/NumpadOverlay.h"
+#include "ui/components/ToastManager.h"
 #include "ui/panels/CaptureControlPanel.h"
 #include "ui/panels/CapturePanel.h"
 #include "ui/panels/LookingPanel.h"
-#include "ui/HomePage.h"
 #include "ui/panels/PlaybackPanel.h"
-#include "ui/ProgramScreen.h"
 #include "ui/panels/SessionList.h"
-#include "ui/widgets/SpectrumWidget.h"
-#include "ui/SplashPage.h"
-#include "ui/Theme.h"
-#include "ui/components/NumpadOverlay.h"
-#include "ui/components/ToastManager.h"
 #include "ui/panels/TransmitPanel.h"
-#include "ui/widgets/WaterfallWidget.h"
+#include "ui/programs/BeaconProgram.h"
 #include "ui/programs/CaptureProgram.h"
 #include "ui/programs/DebugProgram.h"
 #include "ui/programs/DevicesProgram.h"
 #include "ui/programs/FobProgram.h"
+#include "ui/programs/IdentifierProgram.h"
 #include "ui/programs/InfoProgram.h"
 #include "ui/programs/JamProgram.h"
-#include "ui/programs/BeaconProgram.h"
-#include "ui/programs/SentryProgram.h"
-#include "ui/programs/RepeaterProgram.h"
-#include "ui/programs/IdentifierProgram.h"
 #include "ui/programs/LookingProgram.h"
+#include "ui/programs/RepeaterProgram.h"
+#include "ui/programs/SentryProgram.h"
 #include "ui/programs/SessionsProgram.h"
+#include "ui/widgets/SpectrumWidget.h"
+#include "ui/widgets/WaterfallWidget.h"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDateTime>
@@ -45,18 +45,14 @@
 namespace duality {
 
 namespace {
-constexpr int kCacheFftSize = 4096;
-constexpr qint64 kCacheMaxSamples = 2 * 1024 * 1024;
 // Pause after stopping concurrent TX before the replay grabs the transmitter,
 // so the TX stream fully stops and releases the device first.
 constexpr int kReplayTxSettleMs = 750;
 // Fixed TX gain used when replay mode transmits the auto capture.
 constexpr double kReplayTxGainDb = 38.0;
-// How long the in-app boot splash stays up before revealing the home grid.
-constexpr int kSplashMinimumMs = 1500;
 } // namespace
 
-MainWindow::MainWindow()
+MainWindow::MainWindow(bool discoverDevices)
     : m_capture(&m_spectrumProcessor), m_jamMonitor(&m_jamProcessor),
       m_beaconMonitor(&m_beaconProcessor),
       m_sentryMonitor(&m_sentryProcessor),
@@ -67,13 +63,19 @@ MainWindow::MainWindow()
   // Fixed 320x480 portrait popout: not resizable. Equal min/max size is also
   // what makes Wayland tiling compositors (e.g. Hyprland) float it as a popup
   // instead of tiling it to fill the output.
-  setFixedSize(kWindowWidth, kWindowHeight);
+  setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight);
 
-  // Scaled-down stylesheet sized for the 320x480 popout.
-  Theme::apply(*qApp, true);
+  setupNavigation();
+  wireCapture();
+  wireSessions();
+  wireStandalonePrograms();
+  if (discoverDevices)
+    m_deviceManager.rescan();
+  updateCaptureRangeOverlay();
+}
 
-  // Central stack: the home grid (index 0) launches each program screen.
-  m_debugProgram = new DebugProgram(&m_store, this);
+void MainWindow::setupNavigation() {
+  m_debugProgram = new DebugProgram(&m_store, &m_analyzer, this);
   m_infoProgram = new InfoProgram(this);
 
   m_stack = new QStackedWidget(this);
@@ -87,31 +89,14 @@ MainWindow::MainWindow()
           [this] { openDevices(DeviceFocus::Tx); });
   connect(m_home, &HomePage::rxClicked, this,
           [this] { openDevices(DeviceFocus::Rx); });
-  connect(m_home, &HomePage::programActivated, this, [this](int index) {
-    const int target = index + 1; // stack index (home is 0)
-    // The device selector and session manager use history-aware navigation;
-    // everything else just switches straight to its screen.
-    if (target == m_devicesIndex)
-      openDevices(DeviceFocus::None);
-    else if (target == m_sessionsIndex)
-      openSessions(QString());
-    else
-      m_stack->setCurrentIndex(target);
-  });
 
   // App-wide device selector; the pipelines read its selection and every
   // program's top bar mirrors it.
   m_devicesProgram = new DevicesProgram(&m_deviceManager, this);
 
-  // Register programs — add a line here to add a new screen. Devicees comes
+  // Register programs — add a line here to add a new screen. Devices comes
   // first so device selection is the front tile on the home grid.
-  ProgramScreen *devicesScreen = addProgram(
-      tr("DEVICEES"), QStringLiteral(":/assets/devicees.png"), m_devicesProgram);
-  m_devicesIndex = m_stack->indexOf(devicesScreen);
-  // Override the default back (home): return to whichever screen opened it.
-  disconnect(devicesScreen, &ProgramScreen::backRequested, nullptr, nullptr);
-  connect(devicesScreen, &ProgramScreen::backRequested, this,
-          [this] { m_stack->setCurrentIndex(m_devicesReturnIndex); });
+  m_devicesScreen = addProgram(tr("DEVICES"), Art::Glyph::Devices, m_devicesProgram);
 
   // The FOB program must be built before the panel signals are wired below
   // (it owns them).
@@ -123,7 +108,7 @@ MainWindow::MainWindow()
   m_fobSessionList = m_fobProgram->sessionList();
   m_spectrumViews.push_back(m_fobProgram->spectrumView());
   m_waterfallViews.push_back(m_fobProgram->waterfallView());
-  addProgram(tr("FOB"), QStringLiteral(":/assets/fob.png"), m_fobProgram);
+  addProgram(tr("FOB"), Art::Glyph::Fob, m_fobProgram);
 
   // Standalone CAPTURE program: a stripped-down FOB (capture + sessions) over
   // the same waterfall/FFT view, driving the shared capture pipeline. Its views
@@ -132,7 +117,7 @@ MainWindow::MainWindow()
   m_captureSessionList = m_captureProgram->sessionList();
   m_spectrumViews.push_back(m_captureProgram->spectrumView());
   m_waterfallViews.push_back(m_captureProgram->waterfallView());
-  addProgram(tr("CAPTURE"), QStringLiteral(":/assets/capture.png"),
+  addProgram(tr("CAPTURE"), Art::Glyph::Capture,
              m_captureProgram);
 
   // LOOKING glass: monitor-only analysis tool over the shared pipeline and the
@@ -141,51 +126,44 @@ MainWindow::MainWindow()
   m_lookingPanel = m_lookingProgram->panel();
   m_spectrumViews.push_back(m_lookingProgram->spectrumView());
   m_waterfallViews.push_back(m_lookingProgram->waterfallView());
-  addProgram(tr("LOOKING"), QStringLiteral(":/assets/looking_glass.png"),
+  addProgram(tr("LOOKING"), Art::Glyph::Looking,
              m_lookingProgram);
 
   // Full session manager. Like the device selector it uses return-to-caller
   // navigation so a session tile on FOB/CAPTURE comes back to that program.
-  m_sessionsProgram = new SessionsProgram(&m_store, this);
+  m_sessionsProgram = new SessionsProgram(&m_store, &m_analyzer, this);
   // The only playback panel now lives in the Sessions manager; the pipeline
   // wiring below drives it.
   m_playbackPanel = m_sessionsProgram->playbackPanel();
-  m_activePlayback = m_playbackPanel;
-  ProgramScreen *sessionsScreen = addProgram(
-      tr("SESSIONS"), QStringLiteral(":/assets/sessions.png"), m_sessionsProgram);
-  m_sessionsIndex = m_stack->indexOf(sessionsScreen);
-  disconnect(sessionsScreen, &ProgramScreen::backRequested, nullptr, nullptr);
-  connect(sessionsScreen, &ProgramScreen::backRequested, this,
-          [this] { m_stack->setCurrentIndex(m_sessionsReturnIndex); });
+  m_sessionsScreen = addProgram(tr("SESSIONS"), Art::Glyph::Sessions, m_sessionsProgram);
 
   m_jamProgram = new JamProgram(this);
-  m_jamScreen = addProgram(tr("JAM"), QStringLiteral(":/assets/jam.png"),
+  m_jamScreen = addProgram(tr("JAM"), Art::Glyph::Jam,
                            m_jamProgram);
   m_beaconProgram = new BeaconProgram(this);
   ProgramScreen *beaconScreen = addProgram(
-      tr("BEACON"), QStringLiteral(":/assets/beacon.png"), m_beaconProgram);
-  beaconScreen->setInfo(tr("BEACON"), BeaconProgram::infoText());
+      tr("MORSE"), Art::Glyph::Beacon, m_beaconProgram);
+  beaconScreen->setInfo({}, BeaconProgram::infoText());
   m_beaconScreen = beaconScreen;
   m_sentryProgram = new SentryProgram(this);
   ProgramScreen *sentryScreen = addProgram(
-      tr("SENTRY"), QStringLiteral(":/assets/sentry.png"), m_sentryProgram);
+      tr("SENTRY"), Art::Glyph::Sentry, m_sentryProgram);
   sentryScreen->setInfo(tr("SENTRY"), SentryProgram::infoText());
   m_sentryScreen = sentryScreen;
   m_repeaterProgram = new RepeaterProgram(this);
   ProgramScreen *repeaterScreen = addProgram(
-      tr("REPEATER"), QStringLiteral(":/assets/repeater.png"), m_repeaterProgram);
+      tr("REPEATER"), Art::Glyph::Repeater, m_repeaterProgram);
   repeaterScreen->setInfo(tr("REPEATER"), RepeaterProgram::infoText());
   m_repeaterScreen = repeaterScreen;
   m_identifierProgram = new IdentifierProgram(this);
   ProgramScreen *identifierScreen = addProgram(
-      tr("IDENTIFIER"), QStringLiteral(":/assets/identifier.png"),
+      tr("IDENTIFIER"), Art::Glyph::Identifier,
       m_identifierProgram);
   identifierScreen->setInfo(tr("IDENTIFIER"), IdentifierProgram::infoText());
   m_identifierScreen = identifierScreen;
-  m_debugScreen = addProgram(tr("DEBUG"), QStringLiteral(":/assets/bug.png"),
+  m_debugScreen = addProgram(tr("DEBUG"), Art::Glyph::Debug,
                              m_debugProgram);
-  addProgram(tr("ABOUT"), QStringLiteral(":/assets/info.png"), m_infoProgram);
-  m_home->addExitTile();
+  addProgram(tr("ABOUT"), Art::Glyph::About, m_infoProgram);
 
   // Keep the top-bar device badges in sync with the selector.
   connect(m_devicesProgram, &DevicesProgram::selectionChanged, this,
@@ -199,6 +177,8 @@ MainWindow::MainWindow()
         qobject_cast<ProgramScreen *>(m_stack->currentWidget()) != nullptr);
     if (m_stack->currentWidget() == m_debugScreen)
       m_debugProgram->refreshSessions();
+    else
+      m_analyzer.cancelComparison();
     // Leaving the Jam screen stops its transmission so it can't run unseen.
     if (m_jamActive && m_stack->currentWidget() != m_jamScreen)
       stopJam();
@@ -216,13 +196,13 @@ MainWindow::MainWindow()
       stopIdentifier();
   });
 
-  // Boot splash lives in the stack too; show it first, then reveal the home
-  // grid after a short minimum so it doesn't just flash.
-  m_splash = new SplashPage(this);
-  m_stack->addWidget(m_splash);
-  m_stack->setCurrentWidget(m_splash);
-  QTimer::singleShot(kSplashMinimumMs, this,
-                     [this] { m_stack->setCurrentWidget(m_home); });
+  auto *splash = new SplashPage(this);
+  m_stack->addWidget(splash);
+  m_stack->setCurrentWidget(splash);
+  connect(splash, &SplashPage::finished, this, [this, splash] {
+    Motion::switchPage(m_stack, m_home);
+    splash->deleteLater();
+  });
 
   m_toasts = new ToastManager(this, this);
 
@@ -230,9 +210,12 @@ MainWindow::MainWindow()
   // the bottom whenever any spin box is focused. Owned by the window.
   new NumpadOverlay(this);
 
+  statusBar()->setSizeGripEnabled(false);
   statusBar()->showMessage(tr("Ready"));
   statusBar()->hide(); // splash/home carry no status bar
+}
 
+void MainWindow::wireCapture() {
   // Live spectrum → views, plus peak detection while monitoring.
   connect(&m_spectrumProcessor, &SpectrumProcessor::spectrumReady, this,
           [this](const QVector<float> &row) {
@@ -355,35 +338,24 @@ MainWindow::MainWindow()
             if (m_activeCapture)
               m_activeCapture->setRunning(false);
           });
+}
 
-  // Playback: both the FOB playback tab and the Sessions manager's player feed
-  // the one shared pipeline. Whichever asks to play becomes the active panel so
-  // progress/finish routes back to it.
-  const auto wirePlayback = [this](PlaybackPanel *panel) {
-    connect(panel, &PlaybackPanel::playRequested, this, [this, panel] {
-      m_activePlayback = panel;
-      startPlayback(panel->recordingPath(), panel->streamParams(),
-                    panel->recordingMetadata().format, panel->speed(),
-                    panel->repeat());
-    });
-    connect(panel, &PlaybackPanel::stopRequested, &m_playback,
-            &PlaybackPipeline::stop);
-  };
-  wirePlayback(m_playbackPanel);
-  connect(&m_playback, &PlaybackPipeline::progress, this,
-          [this](double sec, double total) {
-            if (m_activePlayback)
-              m_activePlayback->setProgress(sec, total);
-          });
+void MainWindow::wireSessions() {
+  // Sessions owns the playback controls.
+  connect(m_playbackPanel, &PlaybackPanel::playRequested, this, [this] {
+    startPlayback(m_playbackPanel->recordingPath(), m_playbackPanel->streamParams(),
+                  m_playbackPanel->recordingMetadata().format, m_playbackPanel->speed(),
+                  m_playbackPanel->repeat());
+  });
+  connect(m_playbackPanel, &PlaybackPanel::stopRequested, &m_playback, &PlaybackPipeline::stop);
+  connect(&m_playback, &PlaybackPipeline::progress, m_playbackPanel, &PlaybackPanel::setProgress);
   connect(&m_playback, &PlaybackPipeline::finished, this, [this] {
-    if (m_activePlayback)
-      m_activePlayback->setPlaying(false);
+    m_playbackPanel->setPlaying(false);
     statusBar()->showMessage(tr("Playback finished"));
   });
   connect(&m_playback, &PlaybackPipeline::errorOccurred, this,
           [this](const QString &msg) {
-            if (m_activePlayback)
-              m_activePlayback->setPlaying(false);
+            m_playbackPanel->setPlaying(false);
             statusBar()->showMessage(msg);
           });
 
@@ -394,20 +366,17 @@ MainWindow::MainWindow()
           &MainWindow::openSessions);
 
   // Session create/delete from the manager → refresh every view.
-  const auto onNewSession = [this] {
-    m_session = m_store.createSession();
+  connect(m_sessionsProgram, &SessionsProgram::newSessionRequested, this, [this] {
+    // Creating an empty session must never redirect an active capture.
+    auto session = m_store.createSession();
+    if (!session) {
+      statusBar()->showMessage(tr("Cannot create session"));
+      return;
+    }
     refreshBrowsers();
-    m_debugProgram->refreshSessions();
-    m_playbackPanel->refresh();
-    statusBar()->showMessage(tr("Created %1").arg(m_session->name()));
-  };
-  connect(m_sessionsProgram, &SessionsProgram::newSessionRequested, this,
-          onNewSession);
-  connect(m_sessionsProgram, &SessionsProgram::sessionsChanged, this, [this] {
-    refreshBrowsers();
-    m_debugProgram->refreshSessions();
-    m_playbackPanel->refresh();
+    statusBar()->showMessage(tr("Created %1").arg(session->name()));
   });
+  connect(m_sessionsProgram, &SessionsProgram::sessionsChanged, this, &MainWindow::refreshBrowsers);
   connect(m_debugProgram, &DebugProgram::replayRequested, this,
           [this](const QString &absPath, const RecordingMetadata &meta) {
             StreamParams p;
@@ -416,7 +385,9 @@ MainWindow::MainWindow()
             p.gainDb = 20.0;
             startPlayback(absPath, p, meta.format, 1.0, false);
           });
+}
 
+void MainWindow::wireStandalonePrograms() {
   connect(&m_transmit, &TransmitPipeline::errorOccurred, this,
           [this](const QString &msg) { statusBar()->showMessage(msg); });
   connect(m_transmitPanel, &TransmitPanel::enabledChanged, this,
@@ -562,9 +533,6 @@ MainWindow::MainWindow()
           &MainWindow::onIdentifierSpectrum);
   connect(&m_identifierMonitor, &CapturePipeline::errorOccurred, this,
           [this](const QString &msg) { statusBar()->showMessage(msg); });
-
-  m_deviceManager.rescan();
-  updateCaptureRangeOverlay();
 }
 
 MainWindow::~MainWindow() {
@@ -578,12 +546,26 @@ MainWindow::~MainWindow() {
   m_playback.stop();
 }
 
-ProgramScreen *MainWindow::addProgram(const QString &name,
-                                      const QString &iconPath,
+ProgramScreen *MainWindow::addProgram(const QString &name, Art::Glyph glyph,
                                       QWidget *content) {
   auto *screen = new ProgramScreen(name, content, this);
-  connect(screen, &ProgramScreen::backRequested, this,
-          [this] { m_stack->setCurrentIndex(0); });
+  auto *tile = m_home->addProgram(name, glyph);
+  connect(tile, &QAbstractButton::clicked, this, [this, screen] {
+    if (screen == m_devicesScreen)
+      openDevices(DeviceFocus::None);
+    else if (screen == m_sessionsScreen)
+      openSessions({});
+    else
+      Motion::switchPage(m_stack, screen);
+  });
+  connect(screen, &ProgramScreen::backRequested, this, [this, screen] {
+    QWidget *target = m_home;
+    if (screen == m_devicesScreen)
+      target = m_devicesReturn;
+    else if (screen == m_sessionsScreen)
+      target = m_sessionsReturn;
+    Motion::switchPage(m_stack, target ? target : m_home, true);
+  });
   // Tapping either device badge opens the selector, focused on that section.
   connect(screen, &ProgramScreen::txClicked, this,
           [this] { openDevices(DeviceFocus::Tx); });
@@ -591,31 +573,29 @@ ProgramScreen *MainWindow::addProgram(const QString &name,
           [this] { openDevices(DeviceFocus::Rx); });
   m_programScreens.push_back(screen);
   m_stack->addWidget(screen);
-  m_home->addProgram(name, iconPath);
   return screen;
 }
 
 void MainWindow::openDevices(DeviceFocus focus) {
-  if (m_stack->currentIndex() == m_devicesIndex)
+  if (m_stack->currentWidget() == m_devicesScreen)
     return; // already selecting devices
-  m_devicesReturnIndex = m_stack->currentIndex();
+  m_devicesReturn = m_stack->currentWidget();
+  Motion::switchPage(m_stack, m_devicesScreen);
   if (focus == DeviceFocus::Rx)
     m_devicesProgram->focusReceiver();
   else if (focus == DeviceFocus::Tx)
     m_devicesProgram->focusTransmitter();
-  m_stack->setCurrentIndex(m_devicesIndex);
 }
 
 void MainWindow::openSessions(const QString &sessionDir) {
-  if (m_stack->currentIndex() == m_sessionsIndex)
+  if (m_stack->currentWidget() == m_sessionsScreen)
     return; // already in the manager
-  m_sessionsReturnIndex = m_stack->currentIndex();
-  m_sessionsProgram->refresh();
+  m_sessionsReturn = m_stack->currentWidget();
   if (sessionDir.isEmpty())
     m_sessionsProgram->showList();
   else
     m_sessionsProgram->openSession(sessionDir);
-  m_stack->setCurrentIndex(m_sessionsIndex);
+  Motion::switchPage(m_stack, m_sessionsScreen);
 }
 
 void MainWindow::refreshDeviceBadges() {
@@ -648,8 +628,10 @@ void MainWindow::refreshBrowsers() {
   m_fobSessionList->refresh();
   if (m_captureSessionList)
     m_captureSessionList->refresh();
-  if (m_sessionsProgram)
+  if (m_sessionsProgram->isVisible())
     m_sessionsProgram->refresh();
+  if (m_debugProgram->isVisible())
+    m_debugProgram->refreshSessions();
 }
 
 void MainWindow::startCapture(bool record) {
@@ -674,8 +656,11 @@ void MainWindow::startCapture(bool record) {
   // keeps whatever session is current.
   if (record) {
     m_session = m_store.createSession();
+    if (!m_session) {
+      statusBar()->showMessage(tr("Cannot create recording session"));
+      return;
+    }
     refreshBrowsers();
-    m_playbackPanel->refresh();
   }
 
   CapturePipeline::Plan plan;
@@ -797,9 +782,8 @@ void MainWindow::onAutoSegmentSaved(const RecordingMetadata &meta) {
   Session *session = ensureSession();
   if (session) {
     session->addRecording(meta);
-    cacheRecordingSpectrum(meta);
+    m_analyzer.cacheRecording(*session, meta);
     refreshBrowsers();
-    m_playbackPanel->refresh();
   }
   const QString when =
       meta.startedUtc.toLocalTime().toString(QStringLiteral("HH:mm:ss"));
@@ -982,7 +966,7 @@ void MainWindow::startBeacon() {
 
   m_beaconActive = true;
   m_beaconProgram->setRunning(true);
-  statusBar()->showMessage(tr("Beacon keying %1 MHz")
+  statusBar()->showMessage(tr("Morse keying %1 MHz")
                                .arg(params.frequencyHz / 1e6, 0, 'f', 3));
 }
 
@@ -991,7 +975,7 @@ void MainWindow::stopBeacon() {
   m_beaconMonitor.stop();
   m_beaconActive = false;
   m_beaconProgram->setRunning(false);
-  statusBar()->showMessage(tr("Beacon stopped"));
+  statusBar()->showMessage(tr("Morse stopped"));
 }
 
 void MainWindow::startSentry() {
@@ -1338,32 +1322,11 @@ void MainWindow::onCaptureFinished(const RecordingMetadata &meta,
   }
   if (Session *session = ensureSession()) {
     session->addRecording(meta);
-    cacheRecordingSpectrum(meta);
+    m_analyzer.cacheRecording(*session, meta);
     refreshBrowsers();
-    m_playbackPanel->refresh();
     statusBar()->showMessage(
         tr("Saved %1 (%2 s)").arg(meta.file).arg(meta.durationSec, 0, 'f', 1));
   }
-}
-
-void MainWindow::cacheRecordingSpectrum(const RecordingMetadata &meta) {
-  IqFileReader reader;
-  if (!reader.open(m_session->recordingPath(meta), meta.format))
-    return;
-  SpectrumAccumulator acc(kCacheFftSize);
-  std::vector<Complex> chunk(65536);
-  qint64 remaining = std::min(reader.totalSamples(), kCacheMaxSamples);
-  while (remaining > 0) {
-    const std::size_t got = reader.read(std::span(
-        chunk.data(),
-        std::min<qint64>(remaining, static_cast<qint64>(chunk.size()))));
-    if (got == 0)
-      break;
-    acc.process(std::span(chunk.data(), got));
-    remaining -= static_cast<qint64>(got);
-  }
-  if (acc.blocks() > 0)
-    m_session->fftCache().append(meta.file, acc.averageDb());
 }
 
 void MainWindow::startPlayback(const QString &absPath,
@@ -1386,8 +1349,7 @@ void MainWindow::startPlayback(const QString &absPath,
   p.speed = speed;
   p.repeat = repeat;
   if (m_playback.start(std::move(txDevice), absPath, p)) {
-    if (m_activePlayback)
-      m_activePlayback->setPlaying(true);
+    m_playbackPanel->setPlaying(true);
     statusBar()->showMessage(tr("Transmitting %1").arg(absPath));
   }
 }

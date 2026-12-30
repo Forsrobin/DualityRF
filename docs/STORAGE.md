@@ -17,6 +17,11 @@ The data root is `SessionStore::defaultDataRoot()` —
 `~/.local/share/duality-rf` on Linux (overridable by constructing
 `SessionStore` with an explicit root).
 
+Session creation reserves a new directory. If the timestamp already exists,
+the next directory gains a suffix such as `_001`. Each JSON file is committed
+individually using `QSaveFile` so an interrupted update preserves the
+previous file.
+
 ## IQ files (`recording_NNN.iq`)
 
 Raw interleaved samples, no header (all description lives in
@@ -85,5 +90,7 @@ entries:
     data    f32[bins]                    # dBFS, fftshifted
 ```
 
-Entries are appended when a recording finalizes; a missing/stale cache is
-simply regenerated from the IQ file on demand.
+After a recording finalizes, `RecordingAnalyzer` queues the average
+spectrum for caching. Debug can compute a missing spectrum from the IQ
+file. Incomplete cache entries count as misses. The cache is disposable
+and the IQ and metadata files remain the source of truth.

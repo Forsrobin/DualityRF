@@ -1,6 +1,7 @@
 #include "core/Version.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
+#include "ui/components/Artwork.h"
 
 #include <QApplication>
 #include <QIcon>
@@ -13,12 +14,10 @@ int main(int argc, char *argv[])
     // popout, e.g. Hyprland: windowrulev2 = float, class:^(DualityRF)$
     QApplication::setApplicationName(duality::kAppName);
     QApplication::setApplicationVersion(duality::kVersion);
-    QApplication::setWindowIcon(QIcon(QStringLiteral(":/assets/logo.png")));
-
     duality::Theme::apply(app);
+    QApplication::setWindowIcon(QIcon(duality::Art::appIcon()));
 
-    // The boot splash is now the first page of the window itself, so just show
-    // the window; it reveals the home grid after a short delay.
+    // The first page animates independently of device discovery.
     duality::MainWindow window;
 
     // --kiosk: for unattended appliance boots (e.g. the Pi autostart entry),

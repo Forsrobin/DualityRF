@@ -1,6 +1,7 @@
 #pragma once
 
 #include "storage/SessionStore.h"
+#include "pipeline/RecordingAnalyzer.h"
 
 #include <QVector>
 #include <QWidget>
@@ -22,7 +23,7 @@ class WaterfallWidget;
 class DebugProgram : public QWidget {
     Q_OBJECT
 public:
-    explicit DebugProgram(SessionStore *store, QWidget *parent = nullptr);
+    DebugProgram(SessionStore *store, RecordingAnalyzer *analyzer, QWidget *parent = nullptr);
 
     void refreshSessions();
 
@@ -35,21 +36,13 @@ private slots:
     void onRecordingChanged();
 
 private:
-    struct Analysis {
-        QVector<float> spectrumDb;
-        RecordingMetadata meta;
-        bool valid = false;
-        double occupiedBandwidthHz = 0.0;
-        double meanDb = -120.0;
-        double peakDb = -120.0;
-        double peakOffsetHz = 0.0;
-    };
-
-    Analysis analyzeRecording(int recordingIndex);
     void updateViews();
-    void fillTable(const Analysis &a, const Analysis &b);
+    void showComparison(const RecordingAnalysis &a, const RecordingAnalysis &b,
+                        const QVector<QVector<float>> &rows);
+    void fillTable(const RecordingAnalysis &a, const RecordingAnalysis &b);
 
     SessionStore *m_store;
+    RecordingAnalyzer *m_analyzer;
     std::unique_ptr<Session> m_session;
 
     QComboBox *m_sessionCombo;

@@ -1,9 +1,9 @@
 #include "ui/panels/CapturePanel.h"
+#include "ui/Theme.h"
 
 #include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -70,9 +70,10 @@ CapturePanel::CapturePanel(QWidget *parent)
     m_hangTime->setValue(600.0);
     m_hangTime->setSuffix(tr(" ms"));
 
-    // Yellow flags that replay mode will transmit.
-    m_replayMode->setStyleSheet(
-        QStringLiteral("QCheckBox { color:#f5c400; font-weight:bold; }"));
+    Theme::setRole(m_replayMode, "warning");
+    Theme::setRole(m_recordButton, "primary");
+    Theme::setRole(m_stopButton, "stop");
+    Theme::setRole(m_txIndicator, "lamp");
 
     // On by default: the concurrent TX is dropped once the second segment is
     // captured (only takes effect while replay mode is armed).
@@ -91,19 +92,16 @@ CapturePanel::CapturePanel(QWidget *parent)
     auto *layout = new QFormLayout(this);
     layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     // The arming buttons up top so they stay in view without scrolling the form.
-    layout->addRow(m_monitorButton);
-    layout->addRow(m_recordButton);
-    layout->addRow(m_stopButton);
+    auto *actions = new QHBoxLayout;
+    actions->addWidget(m_monitorButton);
+    actions->addWidget(m_recordButton);
+    actions->addWidget(m_stopButton);
+    layout->addRow(actions);
     layout->addRow(tr("Concurrent TX"), txRow);
     layout->addRow(m_replayMode);
     layout->addRow(m_disableTxAfterCapture);
-    // Separator between the arming controls and the tuning inputs below.
-    auto *divider = new QFrame(this);
-    divider->setFrameShape(QFrame::HLine);
-    divider->setFrameShadow(QFrame::Sunken);
-    layout->addRow(divider);
-    auto *settingsLabel = new QLabel(tr("Settings"), this);
-    settingsLabel->setStyleSheet(QStringLiteral("font-weight:bold;"));
+    auto *settingsLabel = new QLabel(tr("TUNING"), this);
+    Theme::setRole(settingsLabel, "section");
     layout->addRow(settingsLabel);
     layout->addRow(tr("Frequency"), m_frequency);
     layout->addRow(tr("Sample rate"), m_sampleRate);
@@ -193,20 +191,11 @@ void CapturePanel::setRunning(bool running)
     m_monitorButton->setEnabled(!running);
     m_recordButton->setEnabled(!running);
     m_stopButton->setEnabled(running);
-    m_stopButton->setStyleSheet(running
-        ? QStringLiteral("QPushButton { background:#cc0000; color:#ffffff;"
-                         " border:1px solid #990000; font-weight:bold; }"
-                         "QPushButton:pressed { background:#990000; }")
-        : QString());
 }
 
 void CapturePanel::setConcurrentTxEnabled(bool enabled)
 {
-    m_txIndicator->setStyleSheet(
-        enabled ? QStringLiteral("background:#f5c400; color:#000000; "
-                                 "border:1px solid #ffffff; padding:2px 6px;")
-                : QStringLiteral("background:#000000; color:#555555; "
-                                 "border:1px solid #555555; padding:2px 6px;"));
+    m_txIndicator->setEnabled(enabled);
     m_txIndicator->setToolTip(enabled ? tr("Concurrent TX enabled")
                                       : tr("Concurrent TX disabled"));
 }

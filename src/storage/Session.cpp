@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSaveFile>
 
 #include <algorithm>
 
@@ -21,13 +22,13 @@ const QString kFftCacheFile = QStringLiteral("fft.cache");
 
 bool writeJson(const QString &path, const QJsonDocument &doc)
 {
-    QFile file(path);
+    QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         qWarning() << "Session: cannot write" << path << file.errorString();
         return false;
     }
-    file.write(doc.toJson(QJsonDocument::Indented));
-    return true;
+    const auto data = doc.toJson(QJsonDocument::Indented);
+    return file.write(data) == data.size() && file.commit();
 }
 
 QJsonDocument readJson(const QString &path)
@@ -49,17 +50,29 @@ Session::Session(QString dir)
 std::unique_ptr<Session> Session::create(const QString &sessionsRoot)
 {
     const QDateTime now = QDateTime::currentDateTime();
-    const QString name = QStringLiteral("Session_") +
-                         now.toString(QStringLiteral("yyyy-MM-dd_HH-mm-ss"));
+    const QString stamp = now.toString(QStringLiteral("'Session_'yyyy-MM-dd_HH-mm-ss"));
     QDir root(sessionsRoot);
-    if (!root.mkpath(name)) {
-        qWarning() << "Session: cannot create" << root.filePath(name);
+    if (!root.exists() && !QDir().mkpath(sessionsRoot)) {
+        qWarning() << "Session: cannot create root" << sessionsRoot;
         return nullptr;
+    }
+    // mkdir is exclusive, unlike mkpath, which succeeds for an existing
+    // directory. Never initialize over an earlier capture in the same second.
+    QString name = stamp;
+    for (int suffix = 1; !root.mkdir(name); ++suffix) {
+        if (!root.exists(name) || suffix > 999) {
+            qWarning() << "Session: cannot create" << root.filePath(name);
+            return nullptr;
+        }
+        name = stamp + QStringLiteral("_%1").arg(suffix, 3, 10, QLatin1Char('0'));
     }
     auto session = std::unique_ptr<Session>(new Session(root.filePath(name)));
     session->m_created = now;
-    session->saveSessionFile();
-    session->saveMetadata();
+    if (!session->saveSessionFile() || !session->saveMetadata()) {
+        QFile::remove(root.filePath(name + '/' + kSessionFile));
+        root.rmdir(name);
+        return nullptr;
+    }
     return session;
 }
 

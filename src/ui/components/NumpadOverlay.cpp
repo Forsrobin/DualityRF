@@ -1,4 +1,6 @@
 #include "ui/components/NumpadOverlay.h"
+#include "ui/Theme.h"
+#include "ui/components/Motion.h"
 
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -65,10 +67,7 @@ NumpadOverlay::NumpadOverlay(QWidget *host)
     , m_signKey(nullptr)
 {
     setObjectName(QStringLiteral("NumpadOverlay"));
-    // A top border lifts the pad off the content it covers; the rest inherits
-    // the app's monochrome theme.
-    setStyleSheet(QStringLiteral(
-        "#NumpadOverlay { background:#000000; border-top:1px solid #ffffff; }"));
+    setAttribute(Qt::WA_StyledBackground);
     // The pad and its keys never take focus, so tapping them keeps the edited
     // field focused (and thus the pad open).
     setFocusPolicy(Qt::NoFocus);
@@ -85,15 +84,9 @@ NumpadOverlay::NumpadOverlay(QWidget *host)
     // A plain QWidget only paints a stylesheet background with this attribute,
     // otherwise just the border would show over a transparent bar.
     headerBar->setAttribute(Qt::WA_StyledBackground, true);
-    // Blue readout bar with white text, framed to sit flush against the pad top.
-    headerBar->setStyleSheet(QStringLiteral(
-        "#NumpadHeader { background:#1e5fbf; border:1px solid #ffffff; }"));
     auto *header = new QHBoxLayout(headerBar);
     header->setContentsMargins(8, 6, 8, 6);
-    m_currentLabel->setStyleSheet(
-        QStringLiteral("color:#dce6f7; background:transparent;"));
-    m_newLabel->setStyleSheet(
-        QStringLiteral("color:#ffffff; background:transparent; font-weight:bold;"));
+    m_newLabel->setObjectName(QStringLiteral("newValue"));
     m_newLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     header->addWidget(m_currentLabel, 1);
     header->addWidget(m_newLabel, 1);
@@ -119,10 +112,12 @@ NumpadOverlay::NumpadOverlay(QWidget *host)
                     [this, label] { appendText(label); });
         }
 
-    QPushButton *backKey = makeKey(QStringLiteral("⌫")); // ⌫
+    QPushButton *backKey = makeKey(tr("DEL"));
     QPushButton *clearKey = makeKey(QStringLiteral("C"));
     m_signKey = makeKey(QStringLiteral("±")); // ±
-    QPushButton *doneKey = makeKey(QStringLiteral("✓")); // ✓
+    QPushButton *doneKey = makeKey(tr("OK"));
+    Theme::setRole(doneKey, "primary");
+    Theme::setRole(clearKey, "danger");
     connect(backKey, &QPushButton::clicked, this, &NumpadOverlay::backspace);
     connect(clearKey, &QPushButton::clicked, this, &NumpadOverlay::clearInput);
     connect(m_signKey, &QPushButton::clicked, this, &NumpadOverlay::toggleSign);
@@ -154,7 +149,7 @@ QPushButton *NumpadOverlay::makeKey(const QString &label)
 QAbstractSpinBox *NumpadOverlay::resolveTarget(QObject *obj) const
 {
     auto *w = qobject_cast<QWidget *>(obj);
-    if (!w)
+    if (!w || !m_host->isAncestorOf(w))
         return nullptr;
     // A spin box focuses its internal line edit; edit the spin box behind it.
     if (qobject_cast<QLineEdit *>(w)) {
@@ -296,13 +291,14 @@ void NumpadOverlay::commit()
 
 void NumpadOverlay::updateDisplay()
 {
-    m_currentLabel->setText(tr("Now  %1").arg(m_originalDisplay));
+    m_currentLabel->setText(m_originalDisplay);
     QString shown = m_buffer.isEmpty() ? QStringLiteral("—") : m_buffer;
     if (auto *d = qobject_cast<QDoubleSpinBox *>(m_target.data()))
         shown = d->prefix() + shown + d->suffix();
     else if (auto *i = qobject_cast<QSpinBox *>(m_target.data()))
         shown = i->prefix() + shown + i->suffix();
-    m_newLabel->setText(tr("New  %1").arg(shown));
+    m_newLabel->setText(m_newLabel->fontMetrics().elidedText(
+        shown, Qt::ElideLeft, m_host->width() / 2 - 15));
 }
 
 void NumpadOverlay::reposition()
@@ -315,6 +311,7 @@ void NumpadOverlay::showEvent(QShowEvent *event)
 {
     reposition();
     QWidget::showEvent(event);
+    Motion::slideIn(this, 40);
 }
 
 } // namespace duality
