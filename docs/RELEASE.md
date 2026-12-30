@@ -1,8 +1,13 @@
 # Release & Versioning
 
-DualityRF ships through a GitHub Actions pipeline that turns a merge into a
-`release/*` branch into a fully built, versioned and published GitHub Release —
-with no manual version bumping and no pre-provisioned runners.
+To publish from `main`, open [Actions → Release](https://github.com/Forsrobin/DualityRF/actions/workflows/release.yml),
+select **Run workflow**, choose **main** and confirm. A push to `main` runs the
+normal checks only. The existing `release` and `release/**` branch triggers also
+run the release pipeline.
+
+Each new [GitHub Release](https://github.com/Forsrobin/DualityRF/releases) includes
+two Linux packages, a [Raspberry Pi 5 SD image](PI_IMAGE.md) and a SHA-256 checksum
+for each download.
 
 - [Overview](#overview)
 - [Conventional Commits](#conventional-commits)
@@ -88,27 +93,26 @@ fix!: remove deprecated conf → 2.0.0
 
 ## The release pipeline
 
-Defined in [`.github/workflows/release.yml`](../.github/workflows/release.yml),
-triggered on push to the `release` branch or any `release/**` branch. It runs
-four jobs:
+The [Release workflow](../.github/workflows/release.yml) has five jobs.
 
 1. **`version`** — full-history checkout, runs `next-version.sh`, and exposes
    `bump`, `version`, `tag`, `previous` as job outputs. It is skipped for the
    pipeline's own version-bump commit (guarded by the commit-message prefix).
-2. **`build`** — a matrix over `x86_64` (`ubuntu-24.04`) and `arm64`
-   (`ubuntu-24.04-arm`). Each runner sets up the toolchain via the composite
-   action, configures with CMake + Ninja + ccache, builds, then packages a
-   `dualityrf-<version>-linux-<arch>.tar.gz` (plus a `.sha256`) and uploads it
-   as a **workflow artifact**. `fail-fast: true` means any build failure fails
-   the release immediately.
-3. **`release`** — downloads the artifacts, generates categorized notes from the
-   Conventional Commits (`release-notes.sh`), and creates the GitHub Release at
-   tag `vX.Y.Z`, attaching both archives (and checksums) as **release assets**.
-4. **`sync-version`** — bumps the version files `CMakeLists.txt` **and**
-   `package.json` (`bump-version.sh`), commits `chore: release vX.Y.Z [skip ci]`,
-   and pushes it to the release branch **and back to `main`** so both branches
-   always reflect the latest release. The bump is deterministic, so the two
-   branches converge on identical content and never conflict on merge.
+2. **`build`** compiles the Linux packages on x86_64 and ARM64. Each runner sets
+   the calculated version in its checkout before compiling and uploads
+   `dualityrf-<version>-linux-<arch>.tar.gz` with its checksum.
+3. **`pi-image`** runs in parallel on a separate ARM64 runner. It sets the same
+   version and runs `scripts/build-pi-image.sh`. The job packages the verified
+   image as `dualityrf-<version>-pi5-arm64.img.xz` with its checksum.
+4. **`release`** waits for both build jobs, downloads all three artifacts,
+   verifies their checksums and generates release notes. The GitHub Release at
+   `vX.Y.Z` has six attached files. A failed build or checksum stops publication.
+5. **`sync-version`** writes the released version to `CMakeLists.txt` and
+   `package.json`. It commits `chore: release vX.Y.Z [skip ci]` on the selected
+   branch and syncs `main` if a separate release branch was used.
+
+If the version calculation finds no qualifying changes, the workflow skips
+building and publishing. The manual trigger follows the same version rules.
 
 ### No re-trigger loop
 
@@ -145,16 +149,17 @@ shared by both matrix legs. It:
    ```
 2. Branch, commit using Conventional Commits, open a PR. The `Commit Lint`
    check must pass.
-3. Merge into a `release/*` branch (e.g. `release/1.x`). The pipeline builds,
-   publishes `vX.Y.Z`, and pushes the version bump back automatically.
-4. Download binaries from the GitHub Release page or from the workflow's
-   artifacts.
+3. Merge into `main`. When ready to publish, run **Actions → Release → Run workflow**
+   with `main` selected.
+4. Download the packages or SD image from **Releases → Assets**. Verify your
+   chosen file by running `sha256sum --check <filename>.sha256` in the same directory.
 
 ## Files
 
 | Path | Purpose |
 | --- | --- |
 | `.github/workflows/release.yml` | Version → build → release → sync pipeline |
+| `scripts/build-pi-image.sh` | Build and verify the Raspberry Pi 5 SD image |
 | `.github/workflows/commitlint.yml` | Conventional Commit enforcement in CI |
 | `.github/actions/setup-build/action.yml` | Composite: install + verify + cache toolchain |
 | `scripts/next-version.sh` | Compute next semver from commits |

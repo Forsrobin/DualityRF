@@ -17,7 +17,7 @@ cmake --build --preset release --parallel 4
 - `tests/UiTest.cpp` uses Qt Test, temporary data and settings, offscreen Qt and `MainWindow(false)` to skip initial device discovery. Run this for navigation, layout, session, waterfall and analysis changes. Keep automated tests hardware-free. Exercise radio hardware only when explicitly requested.
 - `./build/release/src/duality_rf` launches the application with device discovery. `--kiosk` requests fullscreen and always-on-top. `build.sh` is a separate local workflow using `build/src/duality_rf`. Check its options before using it on a configured Pi.
 - CMake builds static libraries under `src/`. List new files in the module's `CMakeLists.txt` and packaged assets in `src/resources.qrc`. `src/core/Version.h.in` gets the project version from the top-level CMake file. Node tooling is for commit checks and release automation.
-- Run `./scripts/build-pi-image.sh` for the same ARM64 build as `.github/workflows/pi-image.yml`. Every push to main produces a commit-labelled `.img.xz`. Keep versioned releases separate. Check [the image guide](docs/PI_IMAGE.md) before changing packages, boot settings or the kiosk service.
+- Run `./scripts/build-pi-image.sh` to build a commit-labelled ARM64 image locally. Pushes to `main` run checks only. The `pi-image` job in `.github/workflows/release.yml` builds the versioned SD image in parallel with both Linux packages. Publishing requires all three builds and their checksums. See [the image guide](docs/PI_IMAGE.md) and [release guide](docs/RELEASE.md).
 
 ## Where changes belong
 

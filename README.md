@@ -11,13 +11,15 @@ SoapySDR-compatible device (RTL-SDR, HackRF, ADALM-PLUTO, LimeSDR, BladeRF,
 
 ## Raspberry Pi 5 SD image
 
-Open the latest successful [Raspberry Pi 5 image build](https://github.com/Forsrobin/DualityRF/actions/workflows/pi-image.yml)
-while signed in to GitHub. Download the `.img.xz` and select **Use custom** in Raspberry Pi Imager.
+Open [GitHub Releases](https://github.com/Forsrobin/DualityRF/releases) and download
+`dualityrf-<version>-pi5-arm64.img.xz` from the release assets. Select **Use custom**
+in Raspberry Pi Imager and choose the compressed file.
 **Flashing erases the card. Back up your sessions first.**
 The Pi boots straight into the portrait app on the Waveshare 3.5-inch LCD (B) V2.
 The image includes drivers for the HackRF One and RTL-SDR Blog V3.
 
-Every push to `main` builds an image identified by its commit.
+The [Release workflow](https://github.com/Forsrobin/DualityRF/actions/workflows/release.yml)
+publishes each image and its SHA-256 checksum alongside the Linux packages.
 To build locally, run `./scripts/build-pi-image.sh` with Docker.
 See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot and touch calibration.
 

@@ -6,9 +6,10 @@ with the V2 controller, HackRF One and RTL-SDR Blog V3. You can boot without the
 
 ## Download and flash
 
-1. Sign in to GitHub and open [Raspberry Pi 5 image](https://github.com/Forsrobin/DualityRF/actions/workflows/pi-image.yml).
-   Choose a successful run for the commit you want. Download the `.img.xz` from its summary.
-   The summary also gives the SHA-256. On Linux, compare it with `sha256sum dualityrf-*.img.xz`.
+1. Open [GitHub Releases](https://github.com/Forsrobin/DualityRF/releases) and choose a release
+   with a Pi image. Under **Assets**, download `dualityrf-<version>-pi5-arm64.img.xz` and
+   the matching `.img.xz.sha256`. Keep both files together. From that directory, run
+   `sha256sum --check dualityrf-*-pi5-arm64.img.xz.sha256` on Linux.
 2. **Back up your sessions and settings. Writing a new image erases the entire card.**
    Keep your working card intact for the first hardware test if you have a spare.
 3. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/) select the Pi 5,
@@ -80,10 +81,10 @@ Other 3.5-inch Waveshare models can use different controllers.
 
 ## Build details
 
-- [The workflow](../.github/workflows/pi-image.yml) runs on an ARM64 runner on every
-  push to `main` and supports **Run workflow**. Downloads expire after 14 days.
-  The commit identifies the source. These builds leave releases, tags and the app
-  version alone. The package repositories can change between builds.
+- The [Release workflow](../.github/workflows/release.yml) builds the SD image on ARM64
+  for each new version. The release includes the image and checksum as individual files.
+  Pushes to `main` run checks only. To publish from `main`, see [the release guide](RELEASE.md).
+  Local builds use the checked-out app version. Package repositories can change between builds.
 - [The Dockerfile](../image/Dockerfile) compiles the release executable in Debian
   Trixie ARM64 and pins [rpi-image-gen](https://github.com/raspberrypi/rpi-image-gen)
   and the overlay checksum. The image combines a minimal Debian ARM64 root filesystem
