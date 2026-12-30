@@ -5,10 +5,7 @@ name: Commit Lint
 on:
   pull_request:
   push:
-    branches:
-      - release
-      - "release/**"
-      - main
+    branches: [main]
 
 permissions:
   contents: read

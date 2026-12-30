@@ -42,6 +42,8 @@ IFS=. read -r major minor patch <<<"$base"
 bump="none"
 commit_re='^(feat|fix|chore)(\([^)]+\))?(!)?:[[:space:]]'
 while IFS= read -r subject; do
+    # The version sync follows the tag and is not a new patch.
+    [[ "$subject" == "chore: release $latest_tag [skip ci]" ]] && continue
     [[ "$subject" =~ $commit_re ]] || continue
     type="${BASH_REMATCH[1]}"
     bang="${BASH_REMATCH[3]}"
@@ -58,7 +60,7 @@ while IFS= read -r subject; do
 done < <(git log --format='%s' "$range")
 
 # A BREAKING CHANGE footer anywhere in the range also forces a major bump.
-if git log --format='%B' "$range" | grep -qE '^BREAKING CHANGE:'; then
+if git log --format='%B' "$range" | grep -E '^BREAKING CHANGE:' >/dev/null; then
     bump="major"
 fi
 

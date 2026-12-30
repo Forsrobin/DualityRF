@@ -19,6 +19,7 @@ fi
 breaking="" features="" fixes="" chores=""
 commit_re='^(feat|fix|chore)(\([^)]+\))?(!)?:[[:space:]](.*)$'
 while IFS=$'\t' read -r hash subject; do
+    [[ "$subject" == "chore: release $latest_tag [skip ci]" ]] && continue
     [[ "$subject" =~ $commit_re ]] || continue
     type="${BASH_REMATCH[1]}"
     bang="${BASH_REMATCH[3]}"

@@ -1,17 +1,11 @@
 name: Release
 
-# Build both Linux packages and the Pi 5 SD image for the same version.
-# A push to main runs the normal checks. Use Run workflow to release from main.
+# Run manually from main. All release assets use the commit selected at dispatch.
 on:
-  push:
-    branches:
-      - release
-      - "release/**"
   workflow_dispatch:
 
-# One release at a time per branch; never cancel a release mid-flight.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-main
   cancel-in-progress: false
 
 permissions:
@@ -22,17 +16,23 @@ jobs:
   version:
     name: Compute version
     runs-on: ubuntu-latest
-    # Skip the run the pipeline creates itself when it commits the version bump.
-    if: "${{ github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'chore: release v') }}"
     outputs:
       bump: ${{ steps.semver.outputs.bump }}
       version: ${{ steps.semver.outputs.version }}
       tag: ${{ steps.semver.outputs.tag }}
       previous: ${{ steps.semver.outputs.previous }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Require a manual run from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Select main under Use workflow from when starting Release."
+          exit 1
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0 # full history + tags for semver calculation
+          persist-credentials: false
 
       - name: Calculate next version
         id: semver
@@ -41,6 +41,7 @@ jobs:
       - name: Summary
         run: |
           {
+            echo "Source: main at ${{ github.sha }}"
             echo "Previous: ${{ steps.semver.outputs.previous }}"
             echo "Bump: ${{ steps.semver.outputs.bump }}"
             echo "Next: ${{ steps.semver.outputs.version }} (${{ steps.semver.outputs.tag }})"
@@ -61,7 +62,10 @@ jobs:
           - arch: arm64
             runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Set the compiled application version
         run: bash scripts/bump-version.sh "${{ needs.version.outputs.version }}"
@@ -115,6 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set the compiled application version
@@ -155,9 +160,11 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0 # tags + history for the changelog
+          persist-credentials: false
 
       - name: Download build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -188,9 +195,7 @@ jobs:
             --target "${{ github.sha }}" \
             "${files[@]}" "${checksums[@]}"
 
-  # 4. Bump the version files (CMakeLists.txt + package.json) and push them to
-  #    the release branch, then back-merge the same bump into main so both
-  #    branches always reflect the released version.
+  # 4. Apply only the version change on top of any later pushes to main.
   sync-version:
     name: Sync repository version
     needs: [version, release]
@@ -199,40 +204,23 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 0 # need main as well as the release branch
-          token: ${{ github.token }}
+          ref: main
 
-      - name: Bump and push to every tracked branch
+      - name: Record the published version on main
         env:
           VERSION: ${{ needs.version.outputs.version }}
           TAG: ${{ needs.version.outputs.tag }}
-          RELEASE_BRANCH: ${{ github.ref_name }}
         run: |
-          set -euxo pipefail
+          set -euo pipefail
+          bash scripts/bump-version.sh "$VERSION"
+          git add CMakeLists.txt package.json
+          if git diff --cached --quiet; then
+            echo "Version already in sync on main."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          # Bump one branch to $VERSION and push if anything changed. The commit
-          # is deterministic (same files, same value) so the release branch and
-          # main converge on identical content and never conflict on merge.
-          # [skip ci] + the head-commit guard both prevent a re-trigger loop.
-          bump_branch() {
-            local branch="$1"
-            git checkout -B "$branch" "origin/$branch"
-            bash scripts/bump-version.sh "$VERSION"
-            if git diff --quiet; then
-              echo "Version already in sync on $branch; nothing to commit."
-              return 0
-            fi
-            git add CMakeLists.txt package.json
-            git commit -m "chore: release ${TAG} [skip ci]"
-            git push origin "HEAD:$branch"
-          }
-
-          bump_branch "$RELEASE_BRANCH"
-          # Back-merge into main (skip if the release ref already is main).
-          if [[ "$RELEASE_BRANCH" != "main" ]]; then
-            bump_branch "main"
-          fi
+          git commit -m "chore: release ${TAG} [skip ci]"
+          git push origin HEAD:main

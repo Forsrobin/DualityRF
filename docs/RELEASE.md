@@ -1,9 +1,9 @@
 # Release & Versioning
 
 To publish from `main`, open [Actions → Release](https://github.com/Forsrobin/DualityRF/actions/workflows/release.yml),
-select **Run workflow**, choose **main** and confirm. A push to `main` runs the
-normal checks only. The existing `release` and `release/**` branch triggers also
-run the release pipeline.
+select **Run workflow**, choose **main** and confirm. Releases are manual.
+Push to `main` as usual between releases. Each run builds and tags the commit
+at the tip of `main` when you start it. Later pushes go into the next release.
 
 Each new [GitHub Release](https://github.com/Forsrobin/DualityRF/releases) includes
 two Linux packages, a [Raspberry Pi 5 SD image](PI_IMAGE.md) and a SHA-256 checksum
@@ -64,7 +64,7 @@ can't be merged even if the local hook is bypassed:
 - **Locally** — a Husky `commit-msg` hook runs `commitlint`
   (`.husky/commit-msg`, `commitlint.config.js`).
 - **In CI** — the [`Commit Lint`](../.github/workflows/commitlint.yml) workflow
-  re-validates every commit on pull requests and on pushes to `release/*` / `main`.
+  re-validates every commit on pull requests and on pushes to `main`.
 
 ## Semantic versioning strategy
 
@@ -95,9 +95,9 @@ fix!: remove deprecated conf → 2.0.0
 
 The [Release workflow](../.github/workflows/release.yml) has five jobs.
 
-1. **`version`** — full-history checkout, runs `next-version.sh`, and exposes
-   `bump`, `version`, `tag`, `previous` as job outputs. It is skipped for the
-   pipeline's own version-bump commit (guarded by the commit-message prefix).
+1. **`version`** checks that the run was started from `main`, checks out the
+   selected commit with its history and tags, then runs `next-version.sh`.
+   The summary shows the commit, previous version and proposed version.
 2. **`build`** compiles the Linux packages on x86_64 and ARM64. Each runner sets
    the calculated version in its checkout before compiling and uploads
    `dualityrf-<version>-linux-<arch>.tar.gz` with its checksum.
@@ -107,19 +107,13 @@ The [Release workflow](../.github/workflows/release.yml) has five jobs.
 4. **`release`** waits for both build jobs, downloads all three artifacts,
    verifies their checksums and generates release notes. The GitHub Release at
    `vX.Y.Z` has six attached files. A failed build or checksum stops publication.
-5. **`sync-version`** writes the released version to `CMakeLists.txt` and
-   `package.json`. It commits `chore: release vX.Y.Z [skip ci]` on the selected
-   branch and syncs `main` if a separate release branch was used.
+5. **`sync-version`** checks out the latest `main` after publication and records
+   the released version in `CMakeLists.txt` and `package.json`. This preserves
+   any commits pushed while the builds were running.
 
-If the version calculation finds no qualifying changes, the workflow skips
-building and publishing. The manual trigger follows the same version rules.
-
-### No re-trigger loop
-
-The sync commit is pushed with the built-in `GITHUB_TOKEN`, and GitHub does not
-start new workflow runs from `GITHUB_TOKEN` pushes. As belt-and-suspenders the
-commit carries `[skip ci]` and the `version` job also skips any
-`chore: release v…` head commit.
+The version calculation and release notes ignore the previous release's
+`chore: release vX.Y.Z [skip ci]` sync commit. If no qualifying changes remain,
+the workflow skips building and publishing.
 
 ## Build environment
 
@@ -149,7 +143,7 @@ shared by both matrix legs. It:
    ```
 2. Branch, commit using Conventional Commits, open a PR. The `Commit Lint`
    check must pass.
-3. Merge into `main`. When ready to publish, run **Actions → Release → Run workflow**
+3. Push to `main`. When ready to publish, run **Actions → Release → Run workflow**
    with `main` selected.
 4. Download the packages or SD image from **Releases → Assets**. Verify your
    chosen file by running `sha256sum --check <filename>.sha256` in the same directory.

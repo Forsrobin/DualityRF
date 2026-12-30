@@ -83,7 +83,8 @@ Other 3.5-inch Waveshare models can use different controllers.
 
 - The [Release workflow](../.github/workflows/release.yml) builds the SD image on ARM64
   for each new version. The release includes the image and checksum as individual files.
-  Pushes to `main` run checks only. To publish from `main`, see [the release guide](RELEASE.md).
+  Pushes to `main` run checks only. Start Release manually from `main` when
+  ready to publish. See [the release guide](RELEASE.md).
   Local builds use the checked-out app version. Package repositories can change between builds.
 - [The Dockerfile](../image/Dockerfile) compiles the release executable in Debian
   Trixie ARM64 and pins [rpi-image-gen](https://github.com/raspberrypi/rpi-image-gen)
