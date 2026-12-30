@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Duality RF • V2.1 assembly</title>
+<title>Duality RF • V2.2 assembly</title>
 <style>
 :root{--accent:#c396ff}
 *{box-sizing:border-box}
@@ -39,34 +39,51 @@ main{display:flex;flex-direction:column-reverse}section{flex:1}aside{padding:6px
 small,b{display:none}footer{padding:8px;gap:5px}footer button{font-size:11px;padding:7px}
 #stamp{top:8px;left:8px}}
 </style>
-<header><h1>DUALITY RF</h1><span class="mono">V2.1</span><span id="height" class="mono"></span></header>
+<header><h1>DUALITY RF</h1><span class="mono">V2.2</span><span id="height" class="mono"></span></header>
 <main><section><canvas aria-label="Rotatable assembly"></canvas><div class="mono" id="stamp"></div><div id="alert">Loading assembly…</div></section>
 <aside>
 <small>POWER BANK</small>
 <div class="row"><button id="pocket">Pocket</button><button id="stack">Stacked</button></div>
+<small>ANTENNAS</small>
+<div class="row"><button id="straight">Straight</button><button id="bent">Bent</button><button id="off">Off</button></div>
 <small>INSPECT</small><div id="parts"></div>
 <small>VIEW</small>
 <div class="row"><button id="minus" aria-label="Zoom out">−</button><button id="reset">Reset</button><button id="plus" aria-label="Zoom in">+</button></div>
 <b>Drag to rotate. Shift-drag to pan. Scroll to zoom. Select a layer and slide to lift the board. Heights refer to the frame.</b>
 </aside></main>
-<footer><button id="joined">Assembled</button><input id="spread" aria-label="Layer separation" type="range" min="0" max="100" value="100"><output id="amount"></output><button id="apart">Exploded</button></footer>
+<footer><button id="joined">Assembled</button><input id="spread" aria-label="Layer separation" type="range" min="0" max="100" value="0"><output id="amount"></output><button id="apart">Exploded</button></footer>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
 const items=__ITEMS__,lift=__EXPLODE__;
 const layers=[
- ["All layers",Object.keys(lift)],["01   HackRF base",["Base","HackRF"]],
- ["02   Compute deck",["Deck","Power","Pi","RTL"]],["03   Display and guard",["LCD","Guard"]],
+ ["All layers",[...Object.keys(lift),"Pen"]],["01   HackRF base",["Base","HackRF","Upper"]],
+ ["02   Compute deck",["Deck","Power","Pi","RTL","Elbow","Side","Pen"]],["03   Display and guard",["LCD","Guard"]],
  ["04   Battery cradle",["Battery","Cradle"]],["HackRF One",["HackRF"]],
  ["RTL-SDR Blog V3",["RTL"]],["Printed parts",["Cradle","Base","Deck","Guard"]],
- ["DS stylus",["Deck","Pi","Power","RTL","Pen"]]
+ ["Stylus travel",["Deck","Pi","Power","RTL","Elbow","Pen"]],
+ ["Antenna routing",["HackRF","RTL","Elbow","Upper","Side"]]
 ];
-const stylusView=()=>layers[layer][1].includes("Pen");
+const stylusView=()=>layer===8;
+let pose='straight';
+const antennas=['straight','bent','off'];
+for(const id of antennas) $(id).onclick=()=>{pose=id;update()};
+const group=k=>k.endsWith('Bent')?k.slice(0,-4):k;
+function show(k){
+ const key=group(k);
+ if(!layers[layer][1].includes(key)||(!full&&['Cradle','Battery'].includes(key)))return false;
+ if(key==='Side'||key==='Upper')return pose!=='off'&&(pose==='bent')===k.endsWith('Bent');
+ return true;
+}
 const canvas=document.querySelector("canvas");
-let full=true,layer=0,yaw=.56,pitch=.43,zoom=1,draw=()=>{},pointer=null,pan=[0,0];
+let full=true,layer=0,yaw=.31,pitch=.9,zoom=1,draw=()=>{},pointer=null,pan=[0,0];
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
 function update(){
- $('height').textContent=full?'STACKED   /   82 MM':'POCKET   /   50.4 MM';
+ $('height').textContent=full?'STACKED   /   __STACKED_MM__ MM':'POCKET   /   __POCKET_MM__ MM';
+ for(const id of antennas){
+   $(id).setAttribute('aria-pressed',pose===id);
+   $(id).disabled=![0,1,2,9].includes(layer);
+ }
  $('stack').setAttribute('aria-pressed',full);
  $('pocket').setAttribute('aria-pressed',!full);
  [...$('parts').children].forEach((el,i)=>el.setAttribute('aria-pressed',i===layer));
@@ -82,6 +99,8 @@ function update(){
 function reset(){
  pan=[0,0];yaw=.56;pitch=layer===6 ? .18 : layer===0||layer===7 ? .43 : .56;zoom=1;
  if(layer===6)yaw=1.18;
+ if(layer===9){yaw=.02;pitch=1.32}
+ if(layer===0){yaw=.31;pitch=.9}
  if(stylusView())yaw=-.75;
  update();
 }
@@ -135,7 +154,7 @@ async function start(){
   vec3 view=turn(p+shift-center);
   gl_Position=vec4(view.xy*scale+pan,view.z*.002,1.);
   normal=turn(norm);
-  uv=(p.xy-vec2(8.,23.))/vec2(49.2,73.8)+.5;
+  uv=(p.xy-vec2(__ACTIVE_CENTER__))/vec2(__ACTIVE_SIZE__)+.5;
  }`);
  shader(gl.FRAGMENT_SHADER,`
  precision mediump float;
@@ -175,25 +194,44 @@ async function start(){
    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
    gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
    const spread=Number($('spread').value)/100;
-   const set=items.filter(([key,name])=>layers[layer][1].includes(key)&&(full||!['Cradle','Battery'].includes(key))&&!(layer===5&&name==='Board screws')&&!(layer===7&&!/^0[1-4]_/.test(name)));
+   const set=items.filter(([key,name])=>show(key)&&!(layer===5&&name==='Board screws')&&!(layer===7&&!/^0[1-4]_/.test(name)));
    // In the full view each board travels with its plate. Isolated layers let
    // the user lift the board away from the risers or the bank out of its tray.
-   const individual={1:{HackRF:68},2:{Pi:85,RTL:85,Power:85},3:{Guard:87},4:{Battery:76}};
-   const dz=k=>stylusView()?0:(individual[layer]?(individual[layer][k]||0):lift[k])*spread;
-   const bounds=[Math.min,Math.max].map((fn,i)=>[0,1,2].map(j=>fn(...set.map(row=>row[5+i][j]+(j===2?dz(row[0]):0)))));
-   // Keep the camera still while the pen slides through the right-hand port.
-   const travel=79;
-   if(stylusView())bounds[1][0]+=travel;
-   const size=bounds[1].map((v,j)=>v-bounds[0][j]);
-   const radius=Math.hypot(size[0],size[1]);
-   const ratio=1.75*zoom*Math.min(w/radius,h/(radius*Math.abs(Math.sin(pitch))+size[2]*Math.cos(pitch)+2));
-   gl.uniform3fv(loc.center,bounds[0].map((v,j)=>v+size[j]*.5));
-   gl.uniform4f(loc.rot,Math.cos(yaw),Math.sin(yaw),Math.cos(pitch),Math.sin(pitch));
-   gl.uniform2f(loc.scale,ratio/w,ratio/h);gl.uniform2fv(loc.pan,pan);
+   const individual={1:{HackRF:68,Upper:68},2:{Pi:85,RTL:85,Power:85,Elbow:85,Side:85},3:{Guard:87},4:{Battery:76}};
+   const travel=91;
+   const shift=key=>{
+     const k=group(key);
+     if(stylusView())return [0,key==='Pen'?-travel*spread:0,0];
+     return [0,0,(individual[layer]?(individual[layer][k]||0):lift[k==='Pen'?'Deck':k])*spread];
+   };
+   // Fit the projected bounds of each object. Two long whips leave mostly
+   // empty space in the corners of a single, axis-aligned assembly box.
+   const cs=Math.cos(yaw),sn=Math.sin(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
+   let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity;
+   for(const [key,,,,,low,high] of set){
+     const delta=shift(key);
+     const mid=low.map((v,j)=>(v+high[j])/2+delta[j]);
+     const half=low.map((v,j)=>(high[j]-v)/2);
+     if(key==='Pen'&&stylusView()){
+       // Hold the view still throughout the withdrawal.
+       mid[1]=(low[1]+high[1]-travel)/2;
+       half[1]+=travel/2;
+     }
+     const x=cs*mid[0]-sn*mid[1],y=sp*(sn*mid[0]+cs*mid[1])+cp*mid[2];
+     const dx=Math.abs(cs)*half[0]+Math.abs(sn)*half[1];
+     const dy=Math.abs(sp)*(Math.abs(sn)*half[0]+Math.abs(cs)*half[1])+Math.abs(cp)*half[2];
+     left=Math.min(left,x-dx);right=Math.max(right,x+dx);
+     bottom=Math.min(bottom,y-dy);top=Math.max(top,y+dy);
+   }
+   const ratio=1.86*zoom*Math.min(w/(right-left),h/(top-bottom));
+   gl.uniform3f(loc.center,0,0,0);
+   gl.uniform4f(loc.rot,cs,sn,cp,sp);
+   gl.uniform2f(loc.scale,ratio/w,ratio/h);
+   gl.uniform2f(loc.pan,pan[0]-(left+right)*ratio/(2*w),pan[1]-(bottom+top)*ratio/(2*h));
    for(const [key,name,color,first,count] of set){
      gl.uniform3fv(loc.color,color.slice(1).match(/../g).map(s=>parseInt(s,16)/255));
      gl.uniform1i(loc.lcd,name==='Touch glass');
-     gl.uniform3f(loc.shift,key==='Pen'?travel*spread:0,0,dz(key));
+     gl.uniform3f(loc.shift,...shift(key));
      gl.drawArrays(gl.TRIANGLES,first,count);
    }
  };

@@ -37,6 +37,11 @@ html = (root / "viewer.template").read_text()
 html = html.replace("__ITEMS__", json.dumps(rows)).replace(
     "__EXPLODE__", json.dumps(manifest["views"]["Exploded"])
 )
+html = html.replace("__ACTIVE_CENTER__", ",".join(map(str, manifest["screen"][:2])))
+html = html.replace("__ACTIVE_SIZE__", ",".join(map(str, manifest["active_size"])))
+height = manifest["height"]
+html = html.replace("__STACKED_MM__", f"{height:.1f}")
+html = html.replace("__POCKET_MM__", f"{height - manifest['base']:.1f}")
 html = html.replace("__MESH__", encode(gzip.compress(geometry, mtime=0)))
 html = html.replace("__SCREEN__", encode((root / "refs" / "screen.png").read_bytes()))
 Path(sys.argv[2]).write_text(html)

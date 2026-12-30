@@ -1,18 +1,20 @@
 """Bare HackRF One reference for the F1B02 enclosure, in mm.
 
-The PCB is centred on (0, 5), underside at Z=0, micro USB toward +Y.
-Measurements from Great Scott Gadgets HackRF One v10, Copyright 2012-2023
+The PCB is centred on (0, 5), underside at Z=0, P4 ANT toward +Y.
+Measurements from Great Scott Gadgets HackRF One r9, Copyright 2012-2022
 Great Scott Gadgets, CERN-OHL-P v2. See refs/hackrf-LICENSE.txt.
-https://github.com/greatscottgadgets/hackrf/blob/24b53345afb79ebe34129bb68396614ab75f5637/hardware/hackrf-one/hackrf-one.kicad_pcb
+https://github.com/greatscottgadgets/hackrf/blob/ec254ff7cf63326f263c4bc68dd933c15c7f1926/hardware/hackrf-one/hackrf-one.kicad_pcb
 
 Modified 2026-12-30 for DualityRF. The outline, holes and placements use
-X = KiCad Y - 137.5 and Y = KiCad X - 115. All FreeCAD solids are new.
+local X = KiCad Y - 137.5 and Y = KiCad X - 115. Rotate about the board
+centre in parts() to put ANT at the top. All FreeCAD solids are new.
 The commercial F1B02 can differ. This is a mechanical reference, with
 simplified packages, threads, solder tails and hardware positions. No
 optional screen, shield cover, original case, wiring or expansion boards.
 """
 
 import csv
+from layout import mounts, radio_y
 from math import cos, sin, pi
 
 import FreeCAD as App
@@ -22,7 +24,7 @@ from pathlib import Path
 V = App.Vector
 Z = V(0, 0, 1)
 PCB = 1.6
-MOUNTS = [(x, y) for x in (-33.5, 33.5) for y in (-51, 61)] + [(-33.5, 11), (6.5, 16)]
+MOUNTS = [(y - 137.5, x - 115) for x, y in (*mounts, (126, 104), (131, 144))]
 BRASS = "#D49B43"
 GOLD = "#E8BA65"
 STEEL = "#A3AFBA"
@@ -306,9 +308,12 @@ PACKAGES = {
     "LXES1TBCC2-004": (1.6, 1, 0.65),
     "S-PVSON-N10": (3, 3, 1),
     "QFN32": (5, 5, 1),
-    "QFN48-6": (6, 6, 0.95),
+    "QFN56": (8, 8, 0.95),
+    "XQFN10": (1.4, 1.8, 0.5),
+    "XSON6": (1.0, 1.45, 0.5),
+    "SC70": (2.1, 1.25, 1.0),
     "QFN48-7": (7, 7, 0.95),
-    "QFN20-4": (4, 4, 0.9),
+    "MSOP10": (3, 3, 1.1),
     "SKY13317-373LF": (2, 2, 0.75),
     "SKY13350-385LF": (1.5, 1.5, 0.65),
     "LQFP144": (20, 20, 1.6),
@@ -331,7 +336,7 @@ def smd():
         ):
             x, y, a = float(u), float(v), int(angle)
             w, d, h = PACKAGES[package]
-            z = -h if ref == "R39" else PCB
+            z = PCB
             case = block(x, y, z, w, d, h)
             case.rotate(V(x, y, 0), Z, a)
             if ref.startswith("X"):
@@ -374,4 +379,8 @@ def smd():
 
 def parts():
     """Return (label, colour, shape) triples at the PCB seat datum."""
-    return board() + coax() + front_panel() + usb() + smd()
+    rows = board() + coax() + front_panel() + usb() + smd()
+    for _, _, shape in rows:
+        shape.rotate(V(0, 5, 0), Z, 180)
+        shape.translate(V(0, radio_y - 5, 0))
+    return rows

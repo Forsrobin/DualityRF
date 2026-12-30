@@ -141,49 +141,8 @@ def display(parent):
     bpy.ops.mesh.primitive_plane_add(size=1, location=manifest["screen"])
     o = bpy.context.object
     o.name = "Live launcher"
-    o.dimensions = (49.2, 73.8, 0)
+    o.dimensions = (*manifest["active_size"], 0)
     apply(o, p, parent)
-
-
-def cable(parent, stacked=False):
-    # Illustration of the incoming USB-C lead with the battery off the deck.
-    port = (-20.4, -37, manifest["screen"][2] - 24.65)
-    x, y, z = port
-    block((x - 8.3, y, z), (16.4, 11.8, 6.6), "222934", parent, 1.56)
-    block((x - 17.8, y, z), (4.1, 7.6, 5.6), ACCENT, parent, 0.88)
-    curve = bpy.data.curves.new("USB-C lead", "CURVE")
-    curve.dimensions = "3D"
-    curve.resolution_u = 18
-    curve.bevel_depth = 2.15
-    curve.bevel_resolution = 5
-    path = curve.splines.new("BEZIER")
-    pts = [
-        (x - 18, y, z),
-        (-65, -37, z - 1),
-        (-95, -31, z - 11),
-        (-135, -18, z - 18),
-        (-190, -14, z - 23),
-    ]
-    if stacked:
-        block((10, -76.8, 16.5), (11.8, 16.4, 6.6), "222934", parent, 1.56)
-        block((10, -86.3, 16.5), (7.6, 4.1, 5.6), ACCENT, parent, 0.88)
-        pts = [
-            (x - 18, y, z),
-            (-58, -37, z - 2),
-            (-66, -52, z - 14),
-            (-56, -86, 21),
-            (-29, -106, 12),
-            (1, -106, 14),
-            (10, -97, 16.4),
-            (10, -86, 16.5),
-        ]
-    path.bezier_points.add(len(pts) - 1)
-    for pt, xyz in zip(path.bezier_points, pts):
-        pt.co = xyz
-        pt.handle_left_type = pt.handle_right_type = "AUTO"
-    obj = bpy.data.objects.new("Pocket cable", curve)
-    sc.collection.objects.link(obj)
-    apply(obj, mat("232931"), parent)
 
 
 meshes = {}
@@ -194,20 +153,23 @@ def unit(name, offsets, pos=(0, 0, 0), angle=31, animate=False, hidebolts=False)
     root.rotation_euler.z = radians(angle)
     root.location = pos
     parents = {}
+    offsets = dict(offsets)
+    if "Deck" in offsets:
+        offsets["Pen"] = offsets["Deck"]
     for group in offsets:
         g = empty(group, root)
         parents[group] = g
         g.location.z = offsets[group]
         if animate:
             g.keyframe_insert(data_path="location", frame=1)
-            g.location.z = views["Exploded"][group]
+            g.location.z = views["Exploded"]["Deck" if group == "Pen" else group]
             g.keyframe_insert(data_path="location", frame=100)
     for group, label, col, filename in manifest["items"]:
         if group not in parents:
             continue
         if hidebolts and (label.startswith("M3 x 40") or label == "Washers"):
             continue
-        if mode == "Radios" and label == "Board screws":
+        if mode == "Radios" and label.startswith("Board screws"):
             continue
         if filename in meshes:
             original = meshes[filename]
@@ -305,23 +267,29 @@ def annotations(cam):
         bar.visible_shadow = False
 
     note("DUALITY RF", -167, 244, 16, "bf88ff", 2.0)
-    note("2.1   /   ASSEMBLY", -44, 244, 7.3, "eaece5")
+    note("2.2   /   ASSEMBLY", -44, 244, 7.3, "eaece5")
     rule(-167, 229, 166, 0.55, "7c8c95")
     rows = [
-        (191, "03", "Display guard", "Four M3 screws from above", "Vented screen surround"),
+        (
+            191,
+            "03",
+            "Display guard",
+            "Four M3 screws from above",
+            "Flush display opening",
+        ),
         (98, "", "Touch display", "3.5-inch IPS HAT", "Mounts to the Pi GPIO"),
         (
             7,
             "02",
             "Compute deck",
-            "RTL-SDR Blog V3 on the left",
+            "V3 elbow left · stylus right",
             "Pi 5 and Geekworm power board",
         ),
         (
             -89,
             "01",
             "HackRF base",
-            "HackRF One on four risers",
+            "HackRF One r9 · ANT at top",
             "Supports the entire handheld",
         ),
         (
@@ -342,37 +310,103 @@ def annotations(cam):
         note(line1, -167, y - 13, 7.4, "dfe8ec")
         note(line2, -167, y - 24, 7.4, "dfe8ec")
     rule(-167, -241, 328, 0.55, "7c8c95")
-    note("POCKET     50.4 mm", -167, -249, 7, ACCENT)
-    note("STACKED     82.0 mm", -10, -249, 7, "75dec4")
+    height = manifest["height"]
+    note(f"POCKET     {height - manifest['base']:.1f} mm", -167, -249, 7, ACCENT)
+    note(f"STACKED     {height:.1f} mm", -10, -249, 7, "75dec4")
 
 
 if mode == "Guide":
-    root, groups = unit("Assembly", views["Exploded"], (80, 0, 2.2), 32)
+    stack = {k: v for k, v in views["Exploded"].items() if k not in ("Upper", "Side")}
+    root, groups = unit("Assembly", stack, (80, 0, 2.2), 32)
     cam = camera(1880, 2710, 544, 26, (0, 0, 223))
     lights(157)
     light((-265, -72, 91), 1130000, 230, (0.86, 0.91, 1.0), 98)
     annotations(cam)
 elif mode == "Preview":
-    root, groups = unit("Pocket", views["Pocket"], (-80, -5, 0.08), 32)
-    cable(groups["Power"])
-    root, groups = unit("Stacked", views["Stacked"], (80, 8, 2.24), 32)
-    cable(groups["Power"], True)
-    camera(2100, 1210, 366, 32, (3, 0, 37))
+    root, groups = unit("Pocket", views["Pocket"], (-57, -5, 0.08), 24)
+    folded = {
+        k + "Bent" if k in ("Side", "Upper") else k: v
+        for k, v in views["Stacked"].items()
+    }
+    unit("Stacked", folded, (103, 0, 2.24), -19)
+    camera(2400, 1560, 460, 55, (0, 0, 65))
+    lights()
+elif mode == "Display":
+    # Look along the bezel at the seated glass. Remove the external whips.
+    handheld = {k: v for k, v in views["Pocket"].items() if k not in ("Upper", "Side")}
+    unit("Display fit", handheld, (0, 0, 0.08), 26)
+    camera(1760, 1270, 124, 38, (-5, 24, 46))
     lights()
 elif mode == "Stylus":
-    # Right edge facing the camera. The NTR-004 is partway out of its sleeve.
     root, groups = unit(
-        "Stylus", dict.fromkeys(["Deck", "Pi", "RTL", "Power", "Pen"], -49.6),
-        (0, 0, 0.1), -32,
+        "Stylus",
+        dict.fromkeys(["Deck", "Pi", "RTL", "Power", "Elbow"], -49.6),
+        (0, 0, 0.1),
+        -55,
     )
-    groups["Pen"].location.x = 57
-    camera(1740, 1130, 210, 32, (0, -2, 20))
+    groups["Pen"].location.y = -43
+    camera(1880, 1190, 227, 33, (-10, -8, 17))
     lights()
+elif mode == "Grip":
+    # Show the fin fully seated, including the guard and corner fastener.
+    root, _ = unit(
+        "Finger recess", dict.fromkeys(["Deck", "Guard", "Power"], 0), angle=-61
+    )
+    target = root.rotation_euler.to_matrix() @ Vector(manifest["grip"])
+    camera(1680, 990, 41, 32, target)
+    lights(target.z)
+    sc.view_settings.exposure = 0.6
+elif mode == "Antennas":
+    unit(
+        "Upper jack",
+        dict.fromkeys(["Base", "HackRF", "Upper"], -31.6),
+        (-58, 0, 0.1),
+        -19,
+    )
+    unit(
+        "Side jack",
+        dict.fromkeys(["Deck", "Pi", "Power", "RTL", "Elbow", "SideBent"], -49.6),
+        (93, 0, 0.1),
+        -19,
+    )
+    camera(2100, 2040, 331, 66, (12, 48, 13))
+    lights()
+elif mode == "Clips":
+    cam = camera(1500, 1000, 80, 31, (0, 0, 10))
+    for i, (key, gap) in enumerate(zip(("LightClip", "Tests"), manifest["clip_gaps"])):
+        x = (2 * i - 1) * 18
+        root, groups = unit(key, {key: 0}, (x, 0, 0.1), -50)
+        for obj in groups[key].children:
+            if obj.name == "Bore gauge":
+                obj.hide_render = True
+            else:
+                obj.location = (-manifest["grip"][0], 61, -manifest["base"] - 18)
+        label = "1 MARK" if i == 0 else "2 MARKS   /   B"
+        text3(
+            f"{label}   /   {gap:.2f} mm",
+            (x, -20.5, -270),
+            2.2,
+            "f4eaff" if i == 0 else "c396ff",
+            cam,
+            emit=1.1,
+        ).visible_shadow = False
+    lights(6)
+    sc.view_settings.exposure = 0.65
+elif mode == "Tests":
+    root, groups = unit("Gauges", {"Tests": 0}, (0, 0, 0), -24)
+    for o in groups["Tests"].children:
+        if o.name == "Clip test":
+            o.location = (-19.4, 61, -manifest["base"] - 18)
+        else:
+            o.location = (-9, 0, 0)
+    camera(1440, 820, 88, 31, (0, 0, 9))
+    lights(6)
+    sc.view_settings.exposure = 1.65
 elif mode == "Layers":
     unit("01  Short chassis", {"Base": -31.6, "HackRF": -31.6}, (-170, 0, 0.1), 15)
     unit(
         "02  Compute",
-        dict.fromkeys(["Deck", "Pi", "RTL", "Power"], -49.6),
+        dict.fromkeys(["Deck", "Pi", "RTL", "Power", "Elbow"], -49.6),
         (-55, 0, 0.1),
         15,
     )
@@ -399,13 +433,13 @@ elif mode == "Radios":
     camera(1720, 1520, 191, 57, (0, 0, 7))
     lights()
 elif mode == "Exploded":
-    root, groups = unit("DualityRF V2.1", views["Stacked"], (0, 0, 2.2), 32, True)
-    cam = camera(1170, 2370, 547, 26, (0, 0, 223))
+    root, groups = unit("DualityRF V2.2", views["Stacked"], (0, 0, 2.2), -29, True)
+    cam = camera(1770, 2370, 547, 26, (-33, 0, 223))
     # Keep a close view in the folded position.
     cam.keyframe_insert(data_path="location", frame=100)
     cam.data.keyframe_insert(data_path="ortho_scale", frame=100)
     cam.location.z -= 179
-    cam.data.ortho_scale = 360
+    cam.data.ortho_scale = 418
     cam.keyframe_insert(data_path="location", frame=1)
     cam.data.keyframe_insert(data_path="ortho_scale", frame=1)
     lights(157)

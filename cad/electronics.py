@@ -6,7 +6,10 @@ positions are shared by the engineering views and the display renderer.
 
 from math import sin, cos, pi
 import Part
+from layout import glass_w, glass_l, hat_w, hat_l, rim_w, rim_l, lcd_x, lcd_y
 from frame import (
+    hat_seat,
+    glass_z,
     V,
     box,
     hole,
@@ -274,17 +277,26 @@ def geekworm():
 
 
 def lcd():
-    # A full-size GPIO HAT envelope. Header position and glass are illustrative.
-    x, y, z = pi_x, pi_y, board_seat + 18
+    # Keep the header fully seated. The touch film, rim and PCB have different
+    # outlines. The rear PCB does not pass through the visible opening.
+    x, y, z = pi_x, pi_y, hat_seat
     socket = box(x - 24.5, y - 10, board_seat + 4.14, 5.5, 50.9, 13.86)
     yield (
         "HAT socket",
         DARK,
         socket.cut(box(x - 24.5, y - 10, board_seat + 4.14, 4.1, 50, 6.5)),
     )
-    yield "LCD PCB", "#1b4769", rounded(x, y, z, 56, 85, 1.6, 2.3)
-    yield "Bezel", DARK, rounded(x, y, z + 1.6, 55.8, 84.8, 7.7, 1.7)
-    yield "Touch glass", "#0e191f", rounded(x, y, z + 9.3, 55.7, 84.7, 0.7, 1.6)
+    yield "LCD PCB", "#1b4769", rounded(x, y, z, hat_w, hat_l, 1.6, 1.3)
+    yield (
+        "Bezel",
+        DARK,
+        rounded(lcd_x, lcd_y, z + 1.6, rim_w, rim_l, glass_z - 0.7 - z - 1.6, 0.45),
+    )
+    yield (
+        "Touch glass",
+        "#0e191f",
+        rounded(lcd_x, lcd_y, glass_z - 0.7, glass_w, glass_l, 0.7, 0.35),
+    )
 
 
 def battery():
@@ -369,3 +381,88 @@ def fittings():
         yield name, "M3 x 40 heads", CHIP, group(heads)
         yield name, "M3 x 40 shanks", TIN, group(shafts)
         yield name, "Washers", STEEL, group(washers)
+
+
+def sma_elbow():
+    """Approximate standard SMA plug-to-jack adapter on the V3, pointing left."""
+    from frame import rtl_z
+    from layout import rtl_face, elbow_x, elbow_y
+
+    # Model the wrench flats and hollow coupling so the V3 thread seats inside.
+    body = box(rtl_x, elbow_y, rtl_z - 3.5, 7, 7, 7)
+    neck = cylinder(rtl_x, elbow_y + 3.5, rtl_z, 6, 2.1, V(0, 1, 0))
+    nut = hexprism(0, 0, 0, 8, 7.5)
+    nut.rotate(V(), V(1, 0, 0), -90)
+    nut.translate(V(rtl_x, rtl_face - 2.5, rtl_z))
+    nut = nut.cut(cylinder(rtl_x, rtl_face - 0.1, rtl_z, 6.6, 6, V(0, 1, 0)))
+    stem = cylinder(elbow_x, elbow_y, rtl_z, 5.86, 8.1, V(1, 0, 0))
+    yield "SMA 90 degree adapter", GOLD, group([body, neck, nut, stem])
+    yield (
+        "Side jack threads",
+        "#c9933f",
+        group(
+            cylinder(elbow_x + 0.4 + i * 0.71, elbow_y, rtl_z, 6.34, 0.3, V(1, 0, 0))
+            for i in range(8)
+        ),
+    )
+
+
+def antenna(upper, folded=False):
+    """Illustrative 433 MHz swivel whip. Positions are measured from the jack face."""
+    from frame import rtl_z, ant_z
+    from layout import ant_x, ant_y, elbow_x, elbow_y, hinge, whip
+
+    origin = V(ant_x, ant_y, ant_z) if upper else V(elbow_x, elbow_y, rtl_z)
+    axis = V(0, 1, 0) if upper else V(-1, 0, 0)
+    turn = V(1, 0, 0) if upper else V(0, 1, 0)
+    arm = turn if folded else axis
+    joint = origin + axis * hinge
+
+    def collar(d, start, length):
+        return Part.makeCylinder(d / 2, length, origin + axis * start, axis)
+
+    def rod(d, start, length):
+        return Part.makeCylinder(d / 2, length, joint + arm * start, arm)
+
+    def ring(d, start, length, bore):
+        return collar(d, start, length).cut(collar(bore, start - 0.1, length + 0.2))
+
+    yield "SMA coupling", GOLD, ring(9.4, -5, 6.2, 6.65)
+    yield (
+        "Knurled nut",
+        "#b68738",
+        group(ring(9.9, -4.4 + i * 0.85, 0.45, 9.4) for i in range(6)),
+    )
+    yield (
+        "Swivel base",
+        "#171b23",
+        group(
+            [collar(10.2, 1.2, 9), collar(8, 10.2, 5.7), Part.makeSphere(5.1, joint)]
+        ),
+    )
+    yield (
+        "Hinge pin",
+        STEEL,
+        Part.makeCylinder(3.2, 10.6, joint - V(0, 0, 5.3), V(0, 0, 1)),
+    )
+    yield (
+        "Antenna ID bands",
+        "#bc8dff" if upper else "#43d2bc",
+        group([ring(10.6, 6.2, 1.3, 10.2), ring(10.6, 8.1, 0.55, 10.2)]),
+    )
+    yield (
+        "433 MHz whip",
+        "#20252d",
+        group(
+            [
+                rod(8.6, 3, 7),
+                Part.makeCone(4.3, 3.0, whip - 13, joint + arm * 10, arm),
+                Part.makeSphere(3, joint + arm * (whip - 3)),
+            ]
+        ),
+    )
+    yield (
+        "Grip rings",
+        "#343b45",
+        group(rod(9.2, 4.7 + i * 1.35, 0.65) for i in range(4)),
+    )

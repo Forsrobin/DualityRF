@@ -34,7 +34,7 @@ cmake --build --preset release --parallel 4
 | Session recording rows | `src/ui/programs/SessionsProgram.cpp` uses `RecordingDelegate` for the inline waveform. `SessionList` lists whole sessions. |
 | Devices and signal paths | `src/sdr/DeviceManager.*`, SoapySDR adapter, `src/pipeline/`, `src/core/RingBuffer.h` |
 | Recordings and persistence | `src/storage/SessionStore.*`, `Session.*`, `IqFileReader`, `IqFileWriter`, `FftCache` |
-| Printable enclosure | [cad/README.md](cad/README.md), `frame.py` for prints, `models.py` for assembly and checks, `electronics.py` and `hackrf.py` for reference hardware. V2.1 lives directly under `cad/`. Regenerate into a fresh directory. |
+| Printable enclosure | [cad/README.md](cad/README.md), `frame.py` for prints, `models.py` for assembly and checks, `electronics.py` and `hackrf.py` for reference hardware. V2.2 lives directly under `cad/`. Regenerate into a fresh directory. |
 
 ## Implementation notes
 
@@ -44,8 +44,10 @@ cmake --build --preset release --parallel 4
 - Use `Theme` roles, bundled Noto fonts and `Art::Glyph` icons. Check long device names, forms at maximum width, keypad visibility, empty states and back navigation at native resolution. Avoid a second scroll area around a list with its own touch scrolling.
 - Keep device access in the adapter and stream processing on workers. A single `RecordingAnalyzer` serializes offline comparisons and cache writes. Pass value snapshots to jobs, discard stale results and avoid retaining UI or session pointers in worker lambdas.
 - On Linux sessions default to `$XDG_DATA_HOME/duality-rf/Sessions` or `~/.local/share/duality-rf/Sessions`. IQ is interleaved cs16 by default. Preserve existing files and metadata compatibility. `QSettings` keys use `devices/`, `capture/` and `captureProg/`. Generate temporary IQ data for tests.
-- V2.1 uses the HackRF base for both Pocket and Stacked configurations. Keep the NOBIS cradle independently removable and the Geekworm board on the deck. Check the upright RTL-SDR Blog V3 bay against its 71 mm case and 92 mm overall length. Keep all reference hardware out of the printable STL and 3MF files.
+- V2.2 uses the HackRF base for both Pocket and Stacked configurations. Keep the NOBIS cradle independently removable and the Geekworm board on the deck. Check the upright RTL-SDR Blog V3 bay against its 71 mm case and 92 mm overall length. Keep all reference hardware out of the printable STL and 3MF files.
 - The printed test strip confirmed Ø4.6 mm corner bores for Bolatus M3 × 6 × 5 inserts. Use `cad/fasteners.py` for the shared dimensions. The HackRF and Pi board standoffs use separate plastic screw pilots.
-- The original DS stylus slides in from the right between the Pi and Geekworm boards. The holder is part of plate B only. See `pen_holder`, `check_pen` and `pen_gauge` in `cad/frame.py`. Preserve the existing base and guard. The pen in the viewer is a sizing reference.
+- Keep the HackRF One r9 component side up, ANT toward the Pi USB end. The V3 USB stays up, with a compact SMA elbow exiting left. See `cad/layout.py` for connector and board coordinates. The r9 and r10 J4–J7 pitch is 67 × 112 mm. Preserve the printed base and cradle.
+- Plate B uses 27.5 mm posts and a matching V3 cage, with 0.5 mm nominal receiver headroom. The 55.8 × 84.4 mm guard is in A and F. E spacers are for the older 28 mm deck only. The seated LCD height and lateral offset are fit estimates. Update `cad/layout.py`, run `frame.validate` through the generator and refresh the fit drawing if measured dimensions change.
+- The Ø4.87 × 86.2 mm stylus has a 7.86 mm tall end. Physical testing selected **plate G, two-mark spring 08** with a 4.20 mm gap and 1.65 mm contact thickness. Use it in B, D and every assembly. Keep the 5.6 mm passage and 3 mm finger recess. Marks on rigid strip 05 only indicate bore size. Deck 02 and legacy 09 are identical. See `pen_grip` in `cad/layout.py` and `pen_holder`, `check_pen`, `pen_gauge`, `clip_gauge` in `cad/frame.py`. Regenerate B, D and G together.
 
 Keep this map current when a build command, module, workflow or display constraint changes. See [UI](docs/UI.md), [architecture](docs/ARCHITECTURE.md), [threading](docs/THREADING.md) and [storage](docs/STORAGE.md) for details.

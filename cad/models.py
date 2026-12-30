@@ -6,6 +6,7 @@ PYTHONPATH can also emit the reference meshes for render.py and run fit checks.
 
 import sys
 import frame as f
+from layout import view_x, view_y, view_w, view_l
 import electronics as e
 import MeshPart
 from pathlib import Path
@@ -22,6 +23,9 @@ LABELS = {
     "Guard": "08   Display guard",
     "Cradle": "09   Optional cradle",
     "Battery": "10   NOBIS 90 W",
+    "Elbow": "11   RTL SMA elbow",
+    "Upper": "12   HackRF antenna",
+    "Side": "13   RTL antenna",
 }
 FRAME = ("Base", "Deck", "Guard", "Cradle")
 PURPLE = "#8141c9"
@@ -36,6 +40,9 @@ VIEWS = {
         "Battery": 0,
         "Base": 82,
         "HackRF": 82,
+        "Upper": 82,
+        "Elbow": 164,
+        "Side": 164,
         "Deck": 164,
         "RTL": 164,
         "Pi": 164,
@@ -69,6 +76,9 @@ def parts(printables):
     items["HackRF"] = [
         (label, col, move(shape, f.radio_seat)) for label, col, shape in hackrf.parts()
     ]
+    items["Elbow"] = list(e.sma_elbow())
+    items["Upper"] = list(e.antenna(True))
+    items["Side"] = list(e.antenna(False))
     for key, name, col, shape in e.fittings():
         items[key].append((name, col, shape))
     return items
@@ -126,9 +136,18 @@ def verify(items, printables):
 def meshes(out, items):
     out.mkdir(exist_ok=True, parents=True)
     data = []
-    # Separate visual reference. The printed clip is shown at rest, while
-    # check_pen() allows for the two cheeks flexing around the barrel.
-    scene = {**items, "Pen": [("NTR-004 reference", "#c396ff", f.pen_reference())]}
+    # The stylus, folded antenna poses and test pieces are viewer references.
+    scene = {
+        **items,
+        "Pen": [("Measured stylus", "#c396ff", f.pen_reference())],
+        "UpperBent": list(e.antenna(True, True)),
+        "SideBent": list(e.antenna(False, True)),
+        "Tests": [
+            ("Bore gauge", BLACK, f.pen_gauge()),
+            ("Clip test", BLACK, f.clip_gauge()),
+        ],
+        "LightClip": [("Light clip", BLACK, f.clip_gauge(f.light_grip))],
+    }
     for group, rows in scene.items():
         for i, (name, col, shape) in enumerate(rows):
             filename = f"{group}{i:02}.stl"
@@ -145,7 +164,10 @@ def meshes(out, items):
             {
                 "items": data,
                 "views": VIEWS,
-                "screen": [f.pi_x, f.pi_y, f.board_seat + 28.02],
+                "screen": [view_x, view_y, f.glass_z + 0.02],
+                "active_size": [view_w, view_l],
+                "grip": [f.pen_x, f.pen_mouth + f.pen_recess / 2, f.pen_z],
+                "clip_gaps": [f.light_grip, f.pen_grip],
                 "rtl": [f.rtl_x, f.rtl_y, f.tray_z + 13.5],
                 "base": f.radio_z,
                 "seat": f.radio_seat,
@@ -170,6 +192,13 @@ def populate(doc, items, offsets):
                 n / 255 for n in bytes.fromhex(color.lstrip("#"))
             )
     doc.recompute()
+
+
+def clean_step(path):
+    # OpenCascade adds padding at line ends. Keep the text exports diffable.
+    path.write_bytes(
+        b"".join(line.rstrip() + b"\n" for line in path.read_bytes().splitlines())
+    )
 
 
 def export_views(out):
@@ -209,6 +238,7 @@ def export_views(out):
             [o for o in doc.Objects if o.TypeId == "Part::Feature"],
             str(out / (title + ".step")),
         )
+        clean_step(out / (title + ".step"))
         App.closeDocument(doc.Name)
     for title in ["Stacked", "Pocket"]:
         doc = App.newDocument(title + "Frame")
@@ -218,6 +248,7 @@ def export_views(out):
             [o for o in doc.Objects if o.TypeId == "Part::Feature"],
             str(out / (title + "_frame.step")),
         )
+        clean_step(out / (title + "_frame.step"))
         App.closeDocument(doc.Name)
 
 
@@ -225,4 +256,12 @@ if __name__ == "__main__":
     printables = f.frame()
     items = parts(printables)
     verify(items, printables)
+    verify(
+        {
+            **items,
+            "Upper": list(e.antenna(True, True)),
+            "Side": list(e.antenna(False, True)),
+        },
+        printables,
+    )
     meshes(Path(sys.argv[1]), items)

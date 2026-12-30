@@ -7,7 +7,7 @@ SoapySDR-compatible device (RTL-SDR, HackRF, ADALM-PLUTO, LimeSDR, BladeRF,
 
 ![Boot animation, launcher and offline analysis](docs/preview/interface.png)
 
-[Boot video](docs/preview/boot.mp4) · [All 12 screens](docs/preview/programs.png) · [Modular V2.1 frame](cad/README.md)
+[Boot video](docs/preview/boot.mp4) · [All 12 screens](docs/preview/programs.png) · [Modular V2.2 frame](cad/README.md)
 
 ## Raspberry Pi 5 SD image
 
@@ -159,9 +159,11 @@ ctest --test-dir build/debug --output-on-failure
 
 ## Enclosure
 
-The [V2.1 build guide](cad/README.md) covers a 50.4 mm handheld with
-the HackRF at its base and an 82 mm configuration with the optional battery
-cradle attached. Inspect the [populated layers](cad/Views/Guide.jpg)
+The [V2.2 build guide](cad/README.md) covers a 49.9 mm handheld with
+the HackRF at its base and an 81.5 mm configuration with the optional battery
+cradle attached. See the [display fit](cad/README.md#display-fit),
+[antenna layout](cad/Views/Layout.png) and
+[two-mark stylus grip](cad/README.md#two-mark-spring). Inspect the [populated layers](cad/Views/Guide.jpg)
 or open the [offline 3D viewer](cad/Viewer.html) locally. Check your
 boards and cables with the [1:1 template](cad/Fit-check.pdf) and
 [fit gauge](cad/STL/00_Fit_gauge.stl) before printing the frame.
