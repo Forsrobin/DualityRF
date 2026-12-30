@@ -29,6 +29,33 @@ The image includes wired DHCP and clock synchronisation. The UI starts offline.
 There is no desktop, interactive login password, SSH server or preconfigured Wi-Fi.
 Exiting the app restarts it after three seconds.
 
+## Flash a local build from Linux
+
+Run `./scripts/flash_sd.py` from the repository root. The flasher uses Python 3
+with curses and lzma, Linux disk utilities (`lsblk` and `umount`) and `sudo`.
+It reads local builds from `dist/pi/` and `dist/`. You can also put a downloaded
+release image and its matching checksum in either directory.
+
+1. Insert the SD card. Use **↑ / ↓** and **Enter** to choose a card, then choose
+   an image. Builds are listed newest first with their date and filename.
+   **Esc** cancels either menu.
+2. Check the device name, capacity and model. USB readers can look like removable
+   USB drives. **Writing erases the entire selected device.** Type the requested
+   device name to confirm or press **Enter** with an empty line to cancel.
+3. Wait for the read-back check to pass before removing the card. The flasher
+   handles both `.img` and `.img.xz` and checks a companion `.sha256` when present.
+   If you use `dd` separately, decompress the XZ file first.
+
+Use `./scripts/flash_sd.py --list` to see detected devices and builds. Use
+`./scripts/flash_sd.py --dry-run` to try the menus and validate the image.
+Both modes run without elevated privileges and leave all devices untouched.
+
+The flasher excludes internal drives, system mounts, read-only media and disks
+with active swap, RAID, LVM or encryption mappings. It recognises native SD
+media and removable USB drives. It can unmount desktop mounts under `/media/`
+and `/run/media/` after confirmation. Unmount other card partitions manually
+before starting. If the card or its mounts change, select the device again.
+
 ## Build locally
 
 From a Git checkout on Linux, use Docker Engine with BuildKit, Bash, Git, GNU coreutils

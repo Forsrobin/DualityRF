@@ -21,6 +21,9 @@ The image includes drivers for the HackRF One and RTL-SDR Blog V3.
 The [Release workflow](https://github.com/Forsrobin/DualityRF/actions/workflows/release.yml)
 publishes each image and its SHA-256 checksum alongside the Linux packages.
 To build locally, run `./scripts/build-pi-image.sh` with Docker.
+On Linux, run `./scripts/flash_sd.py` and use the arrow keys to select the
+SD card and a build from `dist/pi/` or `dist/`. The flasher decompresses
+the image automatically and verifies the written card.
 See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot and touch calibration.
 
 ## Features

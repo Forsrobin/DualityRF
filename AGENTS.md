@@ -18,6 +18,7 @@ cmake --build --preset release --parallel 4
 - `./build/release/src/duality_rf` launches the application with device discovery. `--kiosk` requests fullscreen and always-on-top. `build.sh` is a separate local workflow using `build/src/duality_rf`. Check its options before using it on a configured Pi.
 - CMake builds static libraries under `src/`. List new files in the module's `CMakeLists.txt` and packaged assets in `src/resources.qrc`. `src/core/Version.h.in` gets the project version from the top-level CMake file. Node tooling is for commit checks and release automation.
 - Run `./scripts/build-pi-image.sh` to build a commit-labelled ARM64 image locally. Pushes to `main` run checks only. Release is manual from `main` and builds the commit selected at dispatch. The `pi-image` job in `.github/workflows/release.yml` runs in parallel with both Linux packages. Publishing requires all three builds and their checksums. Only the post-release version sync follows the latest `main`. See [the image guide](docs/PI_IMAGE.md) and [release guide](docs/RELEASE.md).
+- The Linux card picker is `scripts/flash_sd.py`. Use `--list` or `--dry-run` for read-only checks. Run `python3 -B -m unittest discover -s tests -p test_flash_sd.py` to exercise device selection, decompression and read-back verification with simulated disks.
 
 ## Where changes belong
 
