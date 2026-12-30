@@ -5,7 +5,7 @@ import argparse
 from contextlib import contextmanager
 import curses
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 import hashlib
 import json
 import lzma
@@ -20,6 +20,9 @@ import time
 
 DIST = Path(__file__).resolve().parents[1] / "dist"
 CHUNK = 4 * 1024 * 1024
+LOCAL_BUILD = re.compile(
+    r"dualityrf-pi5-arm64-(v\d+\.\d+\.\d+)-(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\dZ)\.img(?:\.xz)?"
+)
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,18 @@ def cards(sys_block=Path("/sys/class/block")):
         )
 
 
+def build_time(path):
+    # A copied build can have a new mtime. Prefer its original UTC stamp.
+    match = LOCAL_BUILD.fullmatch(path.name)
+    if match:
+        try:
+            stamp = datetime.strptime(match[2], "%Y-%m-%d_%H-%M-%SZ")
+            return stamp.replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
+    return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+
+
 def images(dist=DIST):
     # Skip in-progress .build.* directories, symlinks and unrelated downloads.
     found = [
@@ -91,11 +106,14 @@ def images(dist=DIST):
         and not p.is_symlink()
         and p.stat().st_size
     ]
-    return sorted(found, key=lambda p: p.stat().st_mtime_ns, reverse=True)
+    return sorted(found, key=build_time, reverse=True)
 
 
 def image_label(path):
-    stamp = datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+    stamp = build_time(path).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+    match = LOCAL_BUILD.fullmatch(path.name)
+    if match:
+        return f"{stamp}   {match[1]}   Pi 5 ARM64   {path.relative_to(DIST)}"
     return f"{stamp}   {path.relative_to(DIST)}"
 
 
@@ -120,7 +138,7 @@ def select_card_and_image(screen, targets, builds):
     ]
     index = choose(
         screen,
-        f"2/2   Choose an image for /dev/{card.name}",
+        f"2/2   Choose an image for /dev/{card.name} (newest first)",
         list(map(image_label, builds)),
         highlight,
     )

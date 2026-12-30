@@ -2,6 +2,8 @@
 
 DualityRF is an offline SDR console for a Raspberry Pi 5 with a 3.5-inch touch HAT. The 480 × 320 panel runs in **320 × 480 portrait**. The enclosure uses `rotate=180` and a matching Qt touch matrix. Keep these paired, with the fixed window size and kiosk flag intact.
 
+The Waveshare LCD (B) V2 uses `speed=16666667` for smooth updates with the observed interference peaks outside the 433.800 MHz ±40 kHz capture window. The tested fallback is `speed=12500000`. Keep the display line in `image/layer/dualityrf.d/for/rpi-boot-firmware/config.txt.d/30-rpi-display` and `image/verify.sh` in sync. See [the comparison procedure](docs/PI_IMAGE.md#display-clock-and-interference-test).
+
 ## Build and verify
 
 Use C++20, Qt 6 Widgets, SoapySDR, single-precision FFTW (`fftw3f`), CMake 3.21+ and Ninja. See [README.md](README.md) for packages. Run from the repository root.
@@ -17,7 +19,7 @@ cmake --build --preset release --parallel 4
 - `tests/UiTest.cpp` uses Qt Test, temporary data and settings, offscreen Qt and `MainWindow(false)` to skip initial device discovery. Run this for navigation, layout, session, waterfall and analysis changes. Keep automated tests hardware-free. Exercise radio hardware only when explicitly requested.
 - `./build/release/src/duality_rf` launches the application with device discovery. `--kiosk` requests fullscreen and always-on-top. `build.sh` is a separate local workflow using `build/src/duality_rf`. Check its options before using it on a configured Pi.
 - CMake builds static libraries under `src/`. List new files in the module's `CMakeLists.txt` and packaged assets in `src/resources.qrc`. `src/core/Version.h.in` gets the project version from the top-level CMake file. Node tooling is for commit checks and release automation.
-- Run `./scripts/build-pi-image.sh` to build a commit-labelled ARM64 image locally. Pushes to `main` run checks only. Release is manual from `main` and builds the commit selected at dispatch. The `pi-image` job in `.github/workflows/release.yml` runs in parallel with both Linux packages. Publishing requires all three builds and their checksums. Only the post-release version sync follows the latest `main`. See [the image guide](docs/PI_IMAGE.md) and [release guide](docs/RELEASE.md).
+- Run `./scripts/build-pi-image.sh` to build an ARM64 image in `dist/pi/` with the CMake version and UTC completion time. Pushes to `main` run checks only. Release is manual from `main` and builds the commit selected at dispatch. The `pi-image` job in `.github/workflows/release.yml` runs in parallel with both Linux packages. Publishing requires all three builds and their checksums. Only the post-release version sync follows the latest `main`. See [the image guide](docs/PI_IMAGE.md) and [release guide](docs/RELEASE.md).
 - The Linux card picker is `scripts/flash_sd.py`. Use `--list` or `--dry-run` for read-only checks. Run `python3 -B -m unittest discover -s tests -p test_flash_sd.py` to exercise device selection, decompression and read-back verification with simulated disks.
 
 ## Where changes belong
@@ -31,8 +33,10 @@ cmake --build --preset release --parallel 4
 | Colors, typography, transitions, touch controls | `src/ui/Theme.*`, `components/Motion.*`, `TouchDialogs`, `DeviceBadge`, `HazardButton`, `NumpadOverlay`, `ToastManager` |
 | Screens and forms | `src/ui/programs/` composes `src/ui/panels/`. Reuse `ProgramLayout`, `SessionList`, `VizPanel` and `ICaptureControls`. |
 | Plots and analysis | `src/ui/widgets/`, `src/dsp/`, `src/pipeline/RecordingAnalyzer.*` for offline FFT, waveform previews and cache work |
+| FOB and Capture auto-save | `MainWindow::driveAutoCapture`, `CapturePipeline`, `BandTrimmer::processStream` and `IqFileWriter`. Both panels default to 250 ms of quiet. Filter and stage during RX to keep closing time independent of burst length. See `tests/RxTest.cpp`. |
 | Session recording rows | `src/ui/programs/SessionsProgram.cpp` uses `RecordingDelegate` for the inline waveform. `SessionList` lists whole sessions. |
 | Devices and signal paths | `src/sdr/DeviceManager.*`, SoapySDR adapter, `src/pipeline/`, `src/core/RingBuffer.h` |
+| Receive corrections | `DevicesProgram` and `TouchDialogs` save DC, I/Q and offset tuning under `devices/`. Each receive worker runs `src/dsp/RxConditioner.*` before the spectrum, detection and recording paths. Keep hardware tuning separate from logical frequency and TX. Run `tests/RxTest.cpp` through CTest. |
 | Recordings and persistence | `src/storage/SessionStore.*`, `Session.*`, `IqFileReader`, `IqFileWriter`, `FftCache` |
 | Printable enclosure | [cad/README.md](cad/README.md), `frame.py` for prints, `models.py` for assembly and checks, `electronics.py` and `hackrf.py` for reference hardware. V2.2 lives directly under `cad/`. Regenerate into a fresh directory. |
 

@@ -2,13 +2,16 @@
 
 from contextlib import redirect_stdout
 from dataclasses import replace
+from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO, StringIO
 import json
 import lzma
 import os
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -139,6 +142,57 @@ class FlasherTest(unittest.TestCase):
             f.write_bytes(b"placeholder")
         os.utime(local, (10, 10))
         self.assertEqual(flash_sd.images(self.base), [release, local])
+
+    def test_build_date_survives_copy_and_version_changes(self):
+        folder = self.base / "pi"
+        folder.mkdir()
+        newer = folder / "dualityrf-pi5-arm64-v2.4.0-2026-12-30_22-03-04Z.img.xz"
+        older = folder / "dualityrf-pi5-arm64-v2.5.0-2026-12-30_22-03-03Z.img.xz"
+        legacy = folder / "dualityrf-pi5-arm64-0cb7430bf7ff.img.xz"
+        for i, path in enumerate([newer, older, legacy]):
+            path.write_bytes(b"placeholder")
+            os.utime(path, (10 + i, 10 + i))
+        self.assertEqual(flash_sd.images(self.base), [newer, older, legacy])
+        date = datetime(2026, 12, 30, 22, 3, 4, tzinfo=timezone.utc)
+        self.assertEqual(flash_sd.build_time(newer), date)
+        with patch.object(flash_sd, "DIST", self.base):
+            label = flash_sd.image_label(newer)
+            self.assertIn("v2.4.0", label[:32])
+            self.assertTrue(label.startswith(date.astimezone().strftime("%Y-%m-%d %H:%M:%S")))
+
+    def test_build_script_names_and_checksums(self):
+        # Exercise the actual publisher and release output without building a disk.
+        tools = self.base / "scripts"
+        tools.mkdir()
+        builder = tools / "build-pi-image.sh"
+        shutil.copy(Path(flash_sd.__file__).with_name(builder.name), builder)
+        (self.base / "CMakeLists.txt").write_text("project(DualityRF VERSION 8.10.2 LANGUAGES CXX)\n")
+        (tools / "docker").write_text(
+            '#!/bin/sh\nset -eu\n'
+            'if [ "$1" = build ]; then\n'
+            '    while [ "$1" != --iidfile ]; do shift; done\n'
+            '    echo fake > "$2"\n'
+            'else\n'
+            '    printf sample | xz -c\n'
+            'fi\n'
+        )
+        (tools / "docker").chmod(0o755)
+        (tools / "date").write_text('#!/bin/sh\necho "$STAMP"\n')
+        (tools / "date").chmod(0o755)
+        output = self.base / "output"
+        env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", GITHUB_OUTPUT=str(output))
+        for second in ("04", "05"):
+            env["STAMP"] = f"2026-12-30_22-03-{second}Z"
+            subprocess.run(["bash", builder], check=True, env=env, capture_output=True)
+        images = flash_sd.images(self.base / "dist")
+        self.assertEqual(len(images), 2)
+        self.assertEqual(images[0].name, "dualityrf-pi5-arm64-v8.10.2-2026-12-30_22-03-05Z.img.xz")
+        self.assertEqual(output.read_text().splitlines(),
+                         [f"image={p.relative_to(self.base)}" for p in reversed(images)])
+        for image in images:
+            with flash_sd.open_image(image) as source:
+                self.assertEqual(source.read(), b"sample")
+            self.assertTrue(Path(f"{image}.sha256").read_text().endswith(f"  {image.name}\n"))
 
     def test_xz_writes_decompressed_bytes_and_verifies(self):
         data = image_bytes()

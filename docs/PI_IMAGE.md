@@ -37,7 +37,8 @@ It reads local builds from `dist/pi/` and `dist/`. You can also put a downloaded
 release image and its matching checksum in either directory.
 
 1. Insert the SD card. Use **↑ / ↓** and **Enter** to choose a card, then choose
-   an image. Builds are listed newest first with their date and filename.
+   an image. Builds are listed newest first with the build time in your local
+   time zone. Older hash-named images and release files use the file modification time.
    **Esc** cancels either menu.
 2. Check the device name, capacity and model. USB readers can look like removable
    USB drives. **Writing erases the entire selected device.** Type the requested
@@ -74,8 +75,13 @@ docker run --rm --platform linux/arm64 debian:trixie-slim uname -m
 ```
 
 Set `JOBS=2` before the build command to limit compiler parallelism on a small host.
-The result is `dist/pi/dualityrf-pi5-arm64-<commit>.img.xz` with a SHA-256 sidecar.
-A local build with changed inputs adds `-dirty`. The builder runs in an ephemeral
+The result is `dist/pi/dualityrf-pi5-arm64-v<version>-YYYY-MM-DD_HH-MM-SSZ.img.xz`
+with a matching SHA-256 sidecar. The script reads the app version from
+`CMakeLists.txt` and stamps each verified build in UTC. Builds include current
+working tree edits. Rebuilding the same version keeps previous images available.
+The manual release workflow still publishes its version-only asset name.
+
+The builder runs in an ephemeral
 container with `SYS_ADMIN` for the package bootstrap's mount namespace. Only build
 trusted source. The build script passes no host drives or Docker socket to this
 container and writes only the compressed image and checksum to the output directory.
@@ -107,11 +113,40 @@ To change the display orientation, update **both** files using the same row belo
 
 | Orientation | `config.txt` | `dualityrf.env` |
 | --- | --- | --- |
-| Enclosure (default) | `dtoverlay=waveshare35b-v2,rotate=180` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="-1.127 0 1.083 0 -1.1291 1.0812"` |
-| Original portrait | `dtoverlay=waveshare35b-v2,rotate=0` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="1.127 0 -0.083 0 1.1291 -0.0812"` |
+| Enclosure (default) | `dtoverlay=waveshare35b-v2,rotate=180,speed=16666667` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="-1.127 0 1.083 0 -1.1291 1.0812"` |
+| Original portrait | `dtoverlay=waveshare35b-v2,rotate=0,speed=16666667` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="1.127 0 -0.083 0 1.1291 -0.0812"` |
 
 If the display stays blank, check the board revision and HAT seating first.
 Other 3.5-inch Waveshare models can use different controllers.
+
+### Display clock and interference test
+
+The [LCD (B)](https://www.electrokit.com/3.5ips-480x320px-hat-med-touch)
+transfers 16 bits per pixel over SPI. The image uses `speed=16666667`,
+above the overlay's 15 MHz default. With the Pi 5's nominal
+[200 MHz RP1 clock](https://datasheets.raspberrypi.com/rp1/rp1-peripherals.pdf)
+the [SPI driver](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/drivers/spi/spi-dw-core.c#L377-L379)
+selects an even divisor of 12. Keep the final 7 in the setting. Rounding
+down to 16666666 selects 14 and returns to the original clock.
+
+The faster setting allows 33% more pixel data per second than 12.5 MHz.
+The theoretical limits are 6.8 full screens or 26 updates of a 320 × 125
+plot per second. Actual rates depend on the changed area and driver overhead.
+
+| SPI setting | Peaks near the channel | Result |
+| --- | --- | --- |
+| Vendor default | 433.017, 433.910, 434.804 MHz | Observed on the assembled Pi |
+| `speed=12500000` | 433.576, 434.357 MHz | Observed with no further false captures |
+| `speed=16666667` (image default) | 433.315 and 434.358 MHz | Smooth display. The weaker 434.358 MHz peak was below the detection threshold. |
+
+Compare LOOKING at 433.900 MHz and 2.000 MS/s with the same gain, antenna
+position and RX corrections. Check the waterfall and stylus for glitches.
+Test FOB separately at 433.800 MHz and ±40 kHz for false triggers.
+
+To switch speeds without reflashing, power down, back up `BOOT/config.txt`
+and change only the `speed` value on the Waveshare line. Keep the rotation
+and touch matrix unchanged. Eject the card and reboot. If the screen goes
+blank, shows corruption or false captures return, restore `speed=12500000`.
 
 ## Build details
 

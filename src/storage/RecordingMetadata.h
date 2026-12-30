@@ -24,6 +24,9 @@ struct RecordingMetadata {
     double sampleRateHz = 0.0;
     double bandwidthHz = 0.0;
     double rxGainDb = 0.0;
+    bool dcRemoved = false;
+    bool iqBalanced = false;
+    double rxOffsetHz = 0.0; // hardware centre minus stored IQ centre
     std::optional<double> txGainDb;
 
     QDateTime startedUtc;

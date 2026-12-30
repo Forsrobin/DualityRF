@@ -1,4 +1,6 @@
 add_library(duality_dsp STATIC
+    RxConditioner.h
+    RxConditioner.cpp
     Window.h
     Window.cpp
     FftEngine.h

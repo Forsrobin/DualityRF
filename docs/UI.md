@@ -14,13 +14,42 @@ The launcher has two device selectors, a three-column grid of twelve program key
 
 | Screen | Main components |
 | --- | --- |
-| Devices | Shared RX and TX selection, rescan, saved preferences |
+| Devices | Shared RX and TX selection, rescan, receiver corrections, saved preferences |
 | FOB, Capture, Looking | `ProgramLayout::receiver`, control tabs, `VizPanel`, FFT and waterfall. FOB and Capture share `SessionList`. |
 | Sessions | `SessionList`, [recording waveform previews](preview/recordings.png), recording details and `PlaybackPanel` |
 | Jam, Morse, Sentry, Repeater | `ProgramLayout::dualPlot`, scrollable controls and a visible action button above the plots |
 | Identifier | Search and detection states with animated indicators |
 | Debug | Asynchronous A/B measurements and spectra, offline waterfall for recording A |
 | About | Application version and project information |
+
+## Auto-capture timing
+
+FOB and Capture in Auto mode share the same recorder. **Hang time** is the
+quiet interval that ends a burst. Both panels default to 250 ms and remember
+individual edits. Set a longer time if gaps within a transmission cause
+multiple files. Each fresh in-band detection above the release threshold
+restarts this interval. Measure save latency from the end of the signal.
+The recorder filters and stages the file while the signal is present.
+
+## Receiver corrections
+
+Open **Devices → RX corrections** or tap an RX badge to get to Devices. Tap
+**Save** and start a fresh receive run. The settings persist across restarts
+and apply to all receivers. Stop and restart LOOKING after changing settings.
+
+![Receiver controls with automatic DC removal enabled](preview/rx-corrections.png)
+
+| Control | Default | When to use it |
+| --- | --- | --- |
+| Remove DC offset | On | Suppresses a stationary spike at the hardware tuning frequency. A continuous carrier exactly there can also fade. |
+| Balance I/Q | Off | Estimates gain and phase mismatch to suppress mirror images. Leave this off for signals with intentionally unequal I and Q. |
+| Offset tuning | Off | Moves the tuner away from the desired centre, then shifts the samples back digitally. It protects a carrier at the centre when DC removal is on. The outer edges of the spectrum roll off. |
+
+At 433.900 MHz and 2 MS/s, offset tuning normally puts the tuner at
+434.025 MHz. Both the display and saved IQ remain centred at 433.900 MHz.
+Leave DC removal on when using offset tuning to suppress the displaced spike.
+The offset is independent of any transmit settings. Select all three off for
+uncorrected IQ. Existing capture-range filters still apply.
 
 ## Color and type
 

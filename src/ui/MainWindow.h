@@ -184,7 +184,7 @@ private:
     float m_autoOffThresholdDb = 0.0f;
     // Time the segment stays open after the signal drops (bridges modulation
     // gaps). Set from the panel when auto-capture starts.
-    std::chrono::milliseconds m_autoHangTime{500};
+    std::chrono::milliseconds m_autoHangTime{};
     std::chrono::steady_clock::time_point m_autoLastSignal;
     static constexpr float kAutoHysteresisDb = 6.0f;
     static constexpr auto kAutoPreRoll = std::chrono::milliseconds(100);

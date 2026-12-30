@@ -23,13 +23,14 @@ class CapturePipeline : public QObject {
 public:
     struct Plan {
         StreamParams params;
+        RxCorrections corrections;
         double durationSec = 0.0;  // 0 = run until stop()
         QString outputPath;        // empty = monitor only
         QString trigger = QStringLiteral("manual");
         QString concurrentTx;      // description for metadata, may be empty
         std::optional<double> txGainDb;
-        // Half-width (± Hz) each auto-capture segment is trimmed to before it
-        // is written. 0 disables trimming (keeps the full stream).
+        // Half-width (± Hz) of the streaming recording filter.
+        // 0 disables trimming (keeps the full stream).
         double captureRangeHz = 0.0;
         // Samples kept from just before a segment opens, so a detection that
         // lags the real onset does not clip the start of the transmission.
@@ -48,12 +49,12 @@ public:
     bool running() const { return m_running; }
     bool recording() const { return m_running && !m_plan.outputPath.isEmpty(); }
 
-    // Auto-capture segments carved out of a running monitor stream. Each
-    // segment buffers its samples, trims them to plan.captureRangeHz on end,
-    // and writes one file. Safe to call from the main thread while running.
+    // Auto-capture segments carved out of a running monitor stream. Samples
+    // are filtered and staged as they arrive. Safe to call from the main
+    // thread while running.
     void beginSegment(const QString &outputPath);
     // Close the open segment. dropTrailingSamples is trimmed off the end before
-    // writing, so the hang time held open to bridge modulation gaps does not
+    // committing, so the hang time held open to bridge modulation gaps does not
     // leave a silent tail on the stored file.
     void endSegment(qint64 dropTrailingSamples = 0);
 
@@ -77,6 +78,7 @@ private:
     SpectrumProcessor *m_spectrum;
     std::shared_ptr<ISDRDevice> m_device;
     Plan m_plan;
+    StreamParams m_rxTuning;
     std::jthread m_worker;
     bool m_running = false;
 

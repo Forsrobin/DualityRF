@@ -18,7 +18,7 @@ for part, source in [(boot, "boot.vfat"), (root, "root.ext4")]:
 '
 id=$(sfdisk --disk-id "$disk")
 id=${id#0x}
-mtype -i boot.vfat ::config.txt | grep -Fx 'dtoverlay=waveshare35b-v2,rotate=180'
+mtype -i boot.vfat ::config.txt | grep -Fx 'dtoverlay=waveshare35b-v2,rotate=180,speed=16666667'
 mtype -i boot.vfat ::dualityrf.env | cmp - /opt/duality/files/dualityrf.env
 mtype -i boot.vfat ::cmdline.txt | grep -iF "root=PARTUUID=$id-02"
 mdir -i boot.vfat ::overlays/waveshare35b-v2.dtbo

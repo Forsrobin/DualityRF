@@ -142,7 +142,8 @@ classDiagram
 ```
 IReceiver::read()                     UI thread
   (RX worker thread)                     ▲
-      │  raw complex<float> chunks       │ queued Qt signals
+      ▼  raw complex<float> chunks       │ queued Qt signals
+ RxConditioner                           │
       ▼                                  │ (QVector<float> dB rows)
  SpscRingBuffer  ──────►  SpectrumProcessor (worker thread)
       │                     window (Hann) → FFT (FFTW) → |X|² → dB
@@ -150,6 +151,13 @@ IReceiver::read()                     UI thread
  IqFileWriter (when recording)
 ```
 
+- Each receive worker takes a fresh `RxConditioner` and the saved controls at
+  startup. It tracks DC with a 15 Hz single-pole estimator, optionally balances
+  I/Q using centred covariance over 20 ms windows, then optionally mixes by
+  ±1/16 of the sample rate. The hardware tunes above the requested frequency
+  or below it near the upper limit. A 33-tap FIR attenuates wrapped spectrum at
+  the edges. Allow approximately the central 62.5% of the span for flat response
+  when using offset tuning. State is continuous across reads and segment boundaries.
 - The ring buffer is a lock-free single-producer/single-consumer float-complex
   buffer; the RX thread never blocks on the DSP side (overruns drop display
   data, never recording data — the file write happens on the RX side path
@@ -162,8 +170,8 @@ IReceiver::read()                     UI thread
 ```
 CapturePipeline::start(receiver, StreamParams, Plan)
   RX thread loop:
-      read chunk ──► ring buffer (live spectrum)
-                 └─► IqFileWriter (cs16, buffered)   [if recording]
+      read chunk → RxConditioner ──► ring buffer (live spectrum)
+                                 └─► optional trim → IqFileWriter (cs16)
   on manual stop (Plan.durationSec = 0 ⇒ run until stopped):
       writer.finalize() → RecordingMetadata → Session::addRecording()
       → average spectrum appended to fft.cache
@@ -184,11 +192,14 @@ transmission into its own trimmed file:
 - `SpectrumProcessor` emits a pre-averaging `detectionRowReady` row; a
   `PeakDetector` presence test (with on/off hysteresis) decides when a signal
   starts and stops.
-- On start, `CapturePipeline::beginSegment()` buffers samples (plus a
-  pre-roll); on stop, `endSegment()` trims the segment to the capture range
-  with `BandTrimmer` (a windowed-sinc low-pass + decimation, sample rate
-  preserved so the file stays replayable) and writes one file — discarding
-  segments too short to keep.
+- `beginSegment()` seeds the recording with up to 100 ms of pre-roll.
+  `BandTrimmer` applies the centred windowed-sinc filter in 4096-point
+  overlap-save FFT blocks as samples arrive. The output retains the original
+  sample rate and alignment. The RX worker stages cs16 chunks in a `QSaveFile`.
+- `endSegment()` finishes the last block and removes the quiet tail beyond
+  100 ms of post-roll. Segments under 150 ms are discarded. Successful
+  commits publish the IQ file before `segmentFinished` reaches the UI.
+  The UI appends session metadata, queues offline analysis and re-arms.
 - **Replay mode** chains this with playback: after two captured segments it
   drops the concurrent-TX noise, returns to a plain monitor, and replays the
   first captured signal through the transmitter.

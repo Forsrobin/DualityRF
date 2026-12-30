@@ -4,11 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 jobs=${JOBS:-4}
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || { echo 'JOBS must be a positive integer' >&2; exit 2; }
-revision=$(git rev-parse --short=12 HEAD)
-if [[ -n $(git status --porcelain -- image src assets CMakeLists.txt scripts/build-pi-image.sh) ]]; then
-    revision+=-dirty
-fi
-name=dualityrf-pi5-arm64-$revision.img.xz
+version=$(sed -nE 's/^project\(DualityRF VERSION ([0-9]+\.[0-9]+\.[0-9]+) .*/\1/p' CMakeLists.txt)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Missing project version in CMakeLists.txt' >&2; exit 2; }
 out=dist/pi
 mkdir -p "$out"
 tmp=$(mktemp -d "$out/.build.XXXXXX")
@@ -21,10 +18,15 @@ options=(--rm --cap-add=SYS_ADMIN)
 if [[ ${PI_IMAGE_UNCONFINED_APPARMOR:-0} == 1 ]]; then
     options+=(--security-opt=apparmor=unconfined)
 fi
-docker run "${options[@]}" "$(cat "$tmp/builder")" > "$tmp/$name"
-xz --test "$tmp/$name"
+docker run "${options[@]}" "$(cat "$tmp/builder")" > "$tmp/image.img.xz"
+xz --test "$tmp/image.img.xz"
+# Use completion time so the newest verified build is easy to identify.
+name="dualityrf-pi5-arm64-v${version}-$(date -u +%Y-%m-%d_%H-%M-%SZ).img.xz"
+mv "$tmp/image.img.xz" "$tmp/$name"
 (cd "$tmp" && sha256sum "$name" > "$name.sha256")
-mv "$tmp/$name" "$tmp/$name.sha256" "$out/"
+# Publish the image last. Hard links never replace a same-second build.
+ln "$tmp/$name.sha256" "$out/$name.sha256"
+ln "$tmp/$name" "$out/$name"
 echo "Flash $out/$name"
 if [[ -n ${GITHUB_OUTPUT:-} ]]; then
     echo "image=$out/$name" >> "$GITHUB_OUTPUT"
