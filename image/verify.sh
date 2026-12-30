@@ -18,7 +18,8 @@ for part, source in [(boot, "boot.vfat"), (root, "root.ext4")]:
 '
 id=$(sfdisk --disk-id "$disk")
 id=${id#0x}
-mtype -i boot.vfat ::config.txt | grep -F 'dtoverlay=waveshare35b-v2,rotate=0'
+mtype -i boot.vfat ::config.txt | grep -Fx 'dtoverlay=waveshare35b-v2,rotate=180'
+mtype -i boot.vfat ::dualityrf.env | grep -Fx 'QT_QPA_LIBINPUT_TOUCH_MATRIX="-1.127 0 1.083 0 -1.168 1.084"'
 mtype -i boot.vfat ::cmdline.txt | grep -iF "root=PARTUUID=$id-02"
 mdir -i boot.vfat ::overlays/waveshare35b-v2.dtbo
 mdir -i boot.vfat ::bcm2712-rpi-5-b.dtb

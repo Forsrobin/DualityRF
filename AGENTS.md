@@ -1,6 +1,6 @@
 # Working on DualityRF
 
-DualityRF is an offline SDR console for a Raspberry Pi 5 with a 3.5-inch touch HAT. The 480 × 320 panel runs in **320 × 480 portrait**. Keep the existing rotation, fixed window size, kiosk flag and Pi startup configuration intact unless the task specifically changes them.
+DualityRF is an offline SDR console for a Raspberry Pi 5 with a 3.5-inch touch HAT. The 480 × 320 panel runs in **320 × 480 portrait**. The enclosure uses `rotate=180` and a matching Qt touch matrix. Keep these paired, with the fixed window size and kiosk flag intact.
 
 ## Build and verify
 

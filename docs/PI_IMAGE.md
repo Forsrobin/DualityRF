@@ -61,18 +61,19 @@ keep the default profile unless you explicitly set the same variable.
 ## Display and touch
 
 The default uses the [Waveshare LCD (B) V2 overlay](https://www.waveshare.com/wiki/3.5inch_RPi_LCD_%28B%29)
-with `rotate=0`. The service looks for a writable 320 × 480 framebuffer, regardless of
+with `rotate=180` for the printed enclosure. The service looks for a writable 320 × 480 framebuffer, regardless of
 its device number. Qt draws directly to it with `linuxfb`. A missing panel or a
 different resolution causes the service to retry.
 
-If the HAT faces the other way in the enclosure, power down and open the FAT boot
-partition on another machine. In `config.txt`, change the overlay to
-`dtoverlay=waveshare35b-v2,rotate=180`. For the corresponding 180° touch correction,
-set the following line in `dualityrf.env` on that same partition and reboot.
+To flip an earlier installation without erasing sessions, power down and open
+the FAT partition labelled `BOOT` on another machine. Replace the existing
+Waveshare line in `config.txt` and the touch matrix in `dualityrf.env` using
+the same row below. Eject the card and reboot.
 
-```ini
-QT_QPA_LIBINPUT_TOUCH_MATRIX="-1.127 0 1.083 0 -1.168 1.084"
-```
+| Orientation | `config.txt` | `dualityrf.env` |
+| --- | --- | --- |
+| Enclosure (default) | `dtoverlay=waveshare35b-v2,rotate=180` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="-1.127 0 1.083 0 -1.168 1.084"` |
+| Original portrait | `dtoverlay=waveshare35b-v2,rotate=0` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="1.127 0 -0.083 0 1.168 -0.084"` |
 
 The [Qt touch matrix](https://doc.qt.io/qt-6.8/inputs-linux-device.html) is a starting
 calibration derived from the vendor's resistive touch range. Check it on your panel.
