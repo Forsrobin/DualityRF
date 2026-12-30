@@ -50,6 +50,11 @@ container with `SYS_ADMIN` for the package bootstrap's mount namespace. Only bui
 trusted source. The build script passes no host drives or Docker socket to this
 container and writes only the compressed image and checksum to the output directory.
 
+On the disposable Ubuntu runner, the workflow sets `PI_IMAGE_UNCONFINED_APPARMOR=1`
+for the build step so Docker permits the private devpts, proc and sysfs mounts.
+This opts the assembly container out of Docker's AppArmor profile. Local builds
+keep the default profile unless you explicitly set the same variable.
+
 ## Display and touch
 
 The default uses the [Waveshare LCD (B) V2 overlay](https://www.waveshare.com/wiki/3.5inch_RPi_LCD_%28B%29)

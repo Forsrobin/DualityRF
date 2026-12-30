@@ -16,8 +16,12 @@ trap 'rm -rf -- "$tmp"' EXIT
 
 # Multi-stage build leaves the toolchain and source outside the SD image.
 docker build --build-arg "JOBS=$jobs" --iidfile "$tmp/builder" -f image/Dockerfile .
-# mmdebstrap needs a private mount namespace while constructing the target.
-docker run --rm --cap-add=SYS_ADMIN "$(cat "$tmp/builder")" > "$tmp/$name"
+# mmdebstrap mounts devpts, proc and sysfs inside its private namespace.
+options=(--rm --cap-add=SYS_ADMIN)
+if [[ ${PI_IMAGE_UNCONFINED_APPARMOR:-0} == 1 ]]; then
+    options+=(--security-opt=apparmor=unconfined)
+fi
+docker run "${options[@]}" "$(cat "$tmp/builder")" > "$tmp/$name"
 xz --test "$tmp/$name"
 (cd "$tmp" && sha256sum "$name" > "$name.sha256")
 mv "$tmp/$name" "$tmp/$name.sha256" "$out/"

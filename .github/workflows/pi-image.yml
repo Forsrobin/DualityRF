@@ -19,6 +19,9 @@ jobs:
 
       - name: Build and verify the flashable image
         id: build
+        env:
+          # Ubuntu's Docker AppArmor profile blocks the chroot's devpts mount.
+          PI_IMAGE_UNCONFINED_APPARMOR: '1'
         run: ./scripts/build-pi-image.sh
 
       - name: Upload the SD image
