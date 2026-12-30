@@ -44,11 +44,18 @@ QAbstractButton *button(QWidget *parent, const QString &text)
     return nullptr;
 }
 
-void tap(QWidget *widget)
+void tap(QWidget *widget, QPoint position = {})
 {
     QVERIFY(widget);
     QVERIFY(widget->isVisible());
-    QTest::mouseClick(widget, Qt::LeftButton);
+    if (position.isNull()) {
+        QTest::mouseClick(widget, Qt::LeftButton);
+    } else {
+        // Let Qt pick the control at the screen position, as it does for the stylus.
+        auto *window = widget->window();
+        QTest::mouseClick(window->windowHandle(), Qt::LeftButton, Qt::NoModifier,
+                          widget->mapTo(window, position));
+    }
     QTest::qWait(200); // let the outgoing page finish animating
 }
 
@@ -284,7 +291,7 @@ private slots:
             for (auto *other : tiles)
                 if (other != tile)
                     QVERIFY(!tile->geometry().intersects(other->geometry()));
-            tap(tile);
+            tap(tile, QPoint(10, 8)); // top of the printed number
             auto *page = qobject_cast<ProgramScreen *>(stack->currentWidget());
             QVERIFY(page);
             QCOMPARE(page->findChild<QLabel *>("programTitle")->text(), tile->text());
@@ -366,7 +373,7 @@ private slots:
                 checkWidth(page);
                 tap(button(page, "‹ Sessions"));
             }
-            tap(page->findChild<QToolButton *>("backButton"));
+            tap(page->findChild<QToolButton *>("backButton"), QPoint(19, 9));
             QCOMPARE(stack->currentWidget(), home);
             QVERIFY(!window.statusBar()->isVisible());
         }

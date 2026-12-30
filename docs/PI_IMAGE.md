@@ -92,18 +92,24 @@ with `rotate=180` for the printed enclosure. The service looks for a writable 32
 its device number. Qt draws directly to it with `linuxfb`. A missing panel or a
 different resolution causes the service to retry.
 
-To flip an earlier installation without erasing sessions, power down and open
-the FAT partition labelled `BOOT` on another machine. Replace the existing
-Waveshare line in `config.txt` and the touch matrix in `dualityrf.env` using
-the same row below. Eject the card and reboot.
+**If the display is upright but you have to tap below Back or the home tile numbers,**
+power down the Pi and open the card's `BOOT` partition on another machine. For the
+printed enclosure, copy [dualityrf.env](../image/files/dualityrf.env) to the root of
+`BOOT`, replacing the existing file. Leave `config.txt` alone. Eject the card and
+reboot. This preserves recordings and settings.
+
+The [Qt touch matrix](https://doc.qt.io/qt-6.8/inputs-linux-device.html) adjusts the
+vendor's initial calibration. In the enclosure, reported taps move down about 16 px
+at the top and 8 px in the middle. The bottom edge and horizontal positions stay
+fixed. Check Back, the first row of numbers and a bottom control with the stylus.
+
+To change the display orientation, update **both** files using the same row below.
 
 | Orientation | `config.txt` | `dualityrf.env` |
 | --- | --- | --- |
-| Enclosure (default) | `dtoverlay=waveshare35b-v2,rotate=180` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="-1.127 0 1.083 0 -1.168 1.084"` |
-| Original portrait | `dtoverlay=waveshare35b-v2,rotate=0` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="1.127 0 -0.083 0 1.168 -0.084"` |
+| Enclosure (default) | `dtoverlay=waveshare35b-v2,rotate=180` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="-1.127 0 1.083 0 -1.1291 1.0812"` |
+| Original portrait | `dtoverlay=waveshare35b-v2,rotate=0` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="1.127 0 -0.083 0 1.1291 -0.0812"` |
 
-The [Qt touch matrix](https://doc.qt.io/qt-6.8/inputs-linux-device.html) is a starting
-calibration derived from the vendor's resistive touch range. Check it on your panel.
 If the display stays blank, check the board revision and HAT seating first.
 Other 3.5-inch Waveshare models can use different controllers.
 
