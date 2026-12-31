@@ -30,6 +30,8 @@ add_library(duality_ui STATIC
     components/DeviceSection.cpp
     components/ScanIndicator.h
     components/ScanIndicator.cpp
+    components/TransmissionNotice.h
+    components/TransmissionNotice.cpp
     components/ProgramInfo.h
     components/ProgramInfo.cpp
     components/NumpadOverlay.h
@@ -38,6 +40,8 @@ add_library(duality_ui STATIC
     # Visualization widgets
     widgets/IdentifierScope.h
     widgets/IdentifierScope.cpp
+    widgets/ReceiveDisplay.h
+    widgets/ReceiveDisplay.cpp
     widgets/SpectrumWidget.h
     widgets/SpectrumWidget.cpp
     widgets/WaterfallWidget.h

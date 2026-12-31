@@ -4,10 +4,9 @@
 #include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
-#include <QHBoxLayout>
 #include <QLabel>
-#include <QPushButton>
 #include <QSettings>
+#include <QVBoxLayout>
 
 namespace duality {
 
@@ -29,12 +28,9 @@ CapturePanel::CapturePanel(QWidget *parent)
     , m_peakThreshold(new QDoubleSpinBox(this))
     , m_captureRange(new QDoubleSpinBox(this))
     , m_hangTime(new QDoubleSpinBox(this))
-    , m_replayMode(new QCheckBox(tr("Replay mode"), this))
-    , m_disableTxAfterCapture(new QCheckBox(tr("Disable TX after capture"), this))
-    , m_txIndicator(new QLabel(tr("TX"), this))
-    , m_monitorButton(new QPushButton(tr("MONITOR"), this))
-    , m_recordButton(new QPushButton(tr("RECORD"), this))
-    , m_stopButton(new QPushButton(tr("STOP"), this))
+    , m_transmitOptions(new QWidget(this))
+    , m_replayMode(new QCheckBox(tr("Replay mode"), m_transmitOptions))
+    , m_disableTxAfterCapture(new QCheckBox(tr("Disable TX after capture"), m_transmitOptions))
 {
     m_frequency->setRange(0.1, 7500.0);
     m_frequency->setDecimals(3);
@@ -71,52 +67,29 @@ CapturePanel::CapturePanel(QWidget *parent)
     m_hangTime->setSuffix(tr(" ms"));
 
     Theme::setRole(m_replayMode, "warning");
-    Theme::setRole(m_recordButton, "primary");
-    Theme::setRole(m_stopButton, "stop");
-    Theme::setRole(m_txIndicator, "lamp");
-
-    // On by default: the concurrent TX is dropped once the second segment is
-    // captured (only takes effect while replay mode is armed).
-    m_disableTxAfterCapture->setChecked(true);
-
-    // Small "TX" lamp reflecting the concurrent-TX enable state; lit when on.
-    m_txIndicator->setAlignment(Qt::AlignCenter);
-    setConcurrentTxEnabled(false);
-
-    // Concurrent-TX status lamp sits beside its label, left-aligned so the tiny
-    // lamp does not stretch across the row.
-    auto *txRow = new QHBoxLayout;
-    txRow->addWidget(m_txIndicator);
-    txRow->addStretch(1);
+    connect(m_replayMode, &QCheckBox::toggled, this, &CapturePanel::txOptionsChanged);
+    auto *options = new QVBoxLayout(m_transmitOptions);
+    options->setContentsMargins(0, 0, 0, 0);
+    options->addWidget(m_replayMode);
+    options->addWidget(m_disableTxAfterCapture);
+    setTransmitterAvailable(false);
 
     auto *layout = new QFormLayout(this);
     layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    // The arming buttons up top so they stay in view without scrolling the form.
-    auto *actions = new QHBoxLayout;
-    actions->addWidget(m_monitorButton);
-    actions->addWidget(m_recordButton);
-    actions->addWidget(m_stopButton);
-    layout->addRow(actions);
-    layout->addRow(tr("Concurrent TX"), txRow);
-    layout->addRow(m_replayMode);
-    layout->addRow(m_disableTxAfterCapture);
-    auto *settingsLabel = new QLabel(tr("TUNING"), this);
-    Theme::setRole(settingsLabel, "section");
-    layout->addRow(settingsLabel);
+    auto *receiver = new QLabel(tr("RECEIVER"), this);
+    Theme::setRole(receiver, "section");
+    layout->addRow(receiver);
     layout->addRow(tr("Frequency"), m_frequency);
     layout->addRow(tr("Sample rate"), m_sampleRate);
     layout->addRow(tr("RX gain"), m_gain);
+    auto *automatic = new QLabel(tr("AUTO CAPTURE"), this);
+    Theme::setRole(automatic, "section");
+    layout->addRow(automatic);
     layout->addRow(tr("Peak level"), m_peakThreshold);
     layout->addRow(tr("Capture range"), m_captureRange);
     layout->addRow(tr("Hang time"), m_hangTime);
 
-    connect(m_monitorButton, &QPushButton::clicked, this,
-            &CapturePanel::monitorRequested);
-    connect(m_recordButton, &QPushButton::clicked, this,
-            &CapturePanel::recordRequested);
-    connect(m_stopButton, &QPushButton::clicked, this,
-            &CapturePanel::stopRequested);
-    for (QDoubleSpinBox *box : {m_frequency, m_sampleRate, m_captureRange})
+    for (QDoubleSpinBox *box : {m_frequency, m_sampleRate, m_gain, m_captureRange})
         connect(box, &QDoubleSpinBox::valueChanged, this,
                 &CapturePanel::paramsChanged);
     connect(m_peakThreshold, &QDoubleSpinBox::valueChanged, this,
@@ -141,8 +114,6 @@ CapturePanel::CapturePanel(QWidget *parent)
     persist(m_peakThreshold, kPeakThresholdKey);
     persist(m_captureRange, kCaptureRangeKey);
     persist(m_hangTime, kHangTimeKey);
-
-    setRunning(false);
 }
 
 StreamParams CapturePanel::streamParams() const
@@ -178,7 +149,7 @@ double CapturePanel::hangTimeMs() const
 
 bool CapturePanel::replayMode() const
 {
-    return m_replayMode->isChecked();
+    return m_transmitOptions->isEnabled() && m_replayMode->isChecked();
 }
 
 bool CapturePanel::disableTxAfterCapture() const
@@ -188,16 +159,16 @@ bool CapturePanel::disableTxAfterCapture() const
 
 void CapturePanel::setRunning(bool running)
 {
-    m_monitorButton->setEnabled(!running);
-    m_recordButton->setEnabled(!running);
-    m_stopButton->setEnabled(running);
+    emit runningChanged(running);
 }
 
-void CapturePanel::setConcurrentTxEnabled(bool enabled)
+void CapturePanel::setTransmitterAvailable(bool available)
 {
-    m_txIndicator->setEnabled(enabled);
-    m_txIndicator->setToolTip(enabled ? tr("Concurrent TX enabled")
-                                      : tr("Concurrent TX disabled"));
+    m_transmitOptions->setEnabled(available);
+    if (!available) {
+        m_replayMode->setChecked(false);
+        m_disableTxAfterCapture->setChecked(true);
+    }
 }
 
 } // namespace duality

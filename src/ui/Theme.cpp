@@ -120,6 +120,7 @@ QPushButton:disabled, QToolButton:disabled {
 #panelTabBar QPushButton:checked, #vizSwitchRow QPushButton:checked {
     background: @selection; border-bottom-color: @accent; color: @accent;
 }
+#panelTabBar QPushButton:disabled { color: #858592; background: #1d1d25; }
 #panelTabBar QPushButton:pressed, #vizSwitchRow QPushButton:pressed { background: @pressed; color: @paper; }
 QComboBox, QLineEdit, QAbstractSpinBox {
     background: @scope; color: @paper; border: 1px solid @edge;

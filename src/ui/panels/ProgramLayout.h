@@ -3,6 +3,7 @@
 #include <QString>
 #include <initializer_list>
 
+class QButtonGroup;
 class QScrollArea;
 class QWidget;
 
@@ -21,8 +22,10 @@ struct Page {
 };
 
 QScrollArea *scroll(QWidget *body);
-void receiver(QWidget *program, std::initializer_list<Page> pages,
-              SpectrumWidget *spectrum, WaterfallWidget *waterfall);
+// The optional footer stays outside the scrolling pages, above the plots.
+QButtonGroup *receiver(QWidget *program, std::initializer_list<Page> pages,
+                       SpectrumWidget *spectrum, WaterfallWidget *waterfall,
+                       QWidget *footer = nullptr);
 void dualPlot(QWidget *program, QWidget *controls, HazardButton *trigger,
               SpectrumWidget *spectrum, WaterfallWidget *waterfall,
               QWidget *status = nullptr);

@@ -23,8 +23,7 @@ class ReceiverPanels final : public QStackedWidget {
 public:
     explicit ReceiverPanels(QWidget *parent) : QStackedWidget(parent)
     {
-        if (!Theme::kSpi)
-            connect(this, &QStackedWidget::currentChanged, this, &ReceiverPanels::fitForm);
+        connect(this, &QStackedWidget::currentChanged, this, &ReceiverPanels::fitForm);
     }
 
     int addPage(const Page &page)
@@ -39,9 +38,13 @@ public:
 private:
     void fitForm()
     {
+        if (!currentWidget())
+            return;
         const auto *area = qobject_cast<QScrollArea *>(currentWidget());
-        // Session lists use the entire panel and scroll within it.
-        const int limit = area ? area->widget()->sizeHint().height() : QWIDGETSIZE_MAX;
+        // A compact readout can cap its own height on either panel. Lists
+        // and scrolling SPI forms still get the remaining space.
+        const int limit = area && !Theme::kSpi ? area->widget()->sizeHint().height()
+                                              : currentWidget()->maximumHeight();
         if (maximumHeight() != limit)
             setMaximumHeight(limit);
     }
@@ -80,8 +83,8 @@ QScrollArea *scroll(QWidget *body)
     return area;
 }
 
-void receiver(QWidget *program, std::initializer_list<Page> pages,
-              SpectrumWidget *spectrum, WaterfallWidget *waterfall)
+QButtonGroup *receiver(QWidget *program, std::initializer_list<Page> pages,
+                       SpectrumWidget *spectrum, WaterfallWidget *waterfall, QWidget *footer)
 {
     auto *layout = column(program);
     auto *panels = new ReceiverPanels(program);
@@ -106,9 +109,12 @@ void receiver(QWidget *program, std::initializer_list<Page> pages,
     bar->setVisible(pages.size() > 1);
     layout->addWidget(bar);
     layout->addWidget(panels, Theme::kSpi ? 3 : 4);
+    if (footer)
+        layout->addWidget(footer);
     spectrum->setMinimumHeight(78);
     waterfall->setMinimumHeight(78);
     layout->addWidget(new VizPanel(waterfall, spectrum, program), 2);
+    return group;
 }
 
 void dualPlot(QWidget *program, QWidget *controls, HazardButton *trigger,

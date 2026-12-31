@@ -9,19 +9,24 @@
 #include "ui/components/DeviceBadge.h"
 #include "ui/components/NumpadOverlay.h"
 #include "ui/components/TouchDialogs.h"
+#include "ui/components/TransmissionNotice.h"
 #include "ui/panels/CaptureControlPanel.h"
 #include "ui/panels/CapturePanel.h"
 #include "ui/panels/PlaybackPanel.h"
 #include "ui/panels/SessionList.h"
+#include "ui/panels/TransmitPanel.h"
 #include "ui/programs/CaptureProgram.h"
 #include "ui/programs/DevicesProgram.h"
+#include "ui/programs/FobProgram.h"
 #include "ui/programs/IdentifierProgram.h"
 #include "ui/programs/SessionsProgram.h"
 #include "ui/programs/RemoteProgram.h"
 #include "ui/widgets/IdentifierScope.h"
+#include "ui/widgets/ReceiveDisplay.h"
 #include "ui/widgets/WaterfallWidget.h"
 #include "ui/widgets/SpectrumWidget.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDir>
@@ -598,6 +603,145 @@ private slots:
         QSettings().remove("devices");
     }
 
+    void fobReceive()
+    {
+        using State = ReceiveDisplay::State;
+        SessionStore store(m_data.path());
+        auto *page = new FobProgram(&store);
+        ProgramScreen screen("FOB", page);
+        screen.setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight - (Theme::kSpi ? 20 : 26));
+        screen.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&screen));
+
+        auto *display = page->receiveDisplay();
+        auto *notice = page->findChild<TransmissionNotice *>();
+        QVERIFY(notice && notice->isVisible());
+        QCOMPARE(notice->focusPolicy(), Qt::NoFocus);
+        QVERIFY(notice->testAttribute(Qt::WA_TransparentForMouseEvents));
+        QCOMPARE(notice->accessibleName(), "No transmitter selected · REPLAY OFF");
+        auto *panel = page->capturePanel();
+        auto *monitor = button(page, "MONITOR");
+        auto *record = button(page, "RECORD");
+        auto *locked = button(page, "TX LOCKED");
+        QVERIFY(locked && !locked->isEnabled());
+        QVERIFY(monitor && record && !monitor->isEnabled() && !record->isEnabled());
+        QVERIFY(!button(page, "STOP"));
+        QVERIFY(!page->transmitPanel()->isEnabled());
+        QVERIFY(!panel->transmitOptions()->isEnabled());
+        QCOMPARE(display->state(), State::NoReceiver);
+        locked->click();
+        QVERIFY(display->isVisible());
+        screen.setRxName("RTL-SDR Blog V3");
+        page->setDevicesAvailable(true, false);
+        QVERIFY(monitor->isEnabled() && record->isEnabled() && !locked->isEnabled());
+        QVERIFY(!panel->replayMode());
+        QCOMPARE(display->state(), State::Ready);
+        QTest::qWait(50);
+        QVERIFY(monitor->height() >= (Theme::kSpi ? 44 : 60));
+        auto *plotTabs = page->findChild<QWidget *>("vizSwitchRow");
+        QVERIFY(plotTabs);
+        const auto gap = [page](QWidget *upper, QWidget *lower) {
+            return lower->mapTo(page, QPoint()).y() - upper->mapTo(page, QPoint()).y()
+                   - upper->height();
+        };
+        const int pad = gap(display, monitor);
+        QCOMPARE(pad, Theme::kSpi ? 6 : 10);
+        QCOMPARE(gap(monitor, notice), pad);
+        QCOMPARE(gap(notice, plotTabs), pad);
+        const int plotHeight = page->spectrumView()->height();
+        QVERIFY(plotHeight >= (Theme::kSpi ? 120 : 260));
+        preview(&screen, "fob-ready");
+
+        // Render synthetic warning states on the read-only widget alone.
+        using Tx = TransmissionNotice::Tx;
+        notice->setState(Tx::Enabled, false);
+        QCOMPARE(notice->accessibleName(), "Radio may transmit · REPLAY OFF");
+        const auto warning = notice->grab().toImage();
+        notice->setState(Tx::Off, true);
+        QCOMPARE(notice->accessibleName(), "Radio may transmit · REPLAY ON");
+        QVERIFY(warning != notice->grab().toImage());
+        preview(notice, "fob-warning");
+        QVERIFY(!panel->replayMode() && !page->transmitPanel()->transmitEnabled());
+        page->setDevicesAvailable(true, false);
+        QCOMPARE(notice->accessibleName(), "No transmitter selected · REPLAY OFF");
+        QCOMPARE(page->spectrumView()->height(), plotHeight);
+
+        // Start requests alone must not show a live stream, e.g. if open fails.
+        QSignalSpy monitored(page, &FobProgram::monitorRequested);
+        QSignalSpy recorded(page, &FobProgram::recordRequested);
+        QSignalSpy stopped(page, &FobProgram::stopRequested);
+        tap(monitor);
+        QCOMPARE(monitored.size(), 1);
+        QCOMPARE(display->state(), State::Ready);
+        panel->setRunning(true);
+        QTest::qWait(100);
+        QCOMPARE(display->state(), State::Monitoring);
+        QCOMPARE(page->spectrumView()->height(), plotHeight);
+        QVERIFY(!monitor->isVisible() && !record->isVisible());
+        auto *stop = button(page, "STOP");
+        QVERIFY(stop && stop->isEnabled());
+        QCOMPARE(gap(display, stop), pad);
+        QCOMPARE(gap(stop, notice), pad);
+        QCOMPARE(gap(notice, plotTabs), pad);
+        const auto first = display->grab().toImage();
+        display->showSaved(0.42);
+        QVERIFY(!display->showingReceipt());
+        display->setSpectrum({-80.f, -34.f, -60.f});
+        QTest::qWait(140);
+        QVERIFY(first != display->grab().toImage());
+        preview(&screen, "fob-monitor");
+        for (const auto *tab : {"TUNING", "SESSIONS"}) {
+            tap(button(page, tab));
+            QVERIFY(!display->isVisible());
+            QVERIFY(stop->isVisible() && stop->isEnabled());
+            QVERIFY(screen.rect().contains(QRect(stop->mapTo(&screen, QPoint()), stop->size())));
+            checkWidth(page);
+        }
+        tap(stop, stop->rect().center());
+        QCOMPARE(stopped.size(), 1);
+        panel->setRunning(false);
+        QCOMPARE(display->state(), State::Ready);
+        tap(button(page, "LIVE"));
+        QVERIFY(monitor->isVisible() && record->isVisible());
+        tap(record);
+        QCOMPARE(recorded.size(), 1);
+        panel->setRunning(true);
+        QCOMPARE(display->state(), State::Recording);
+        QTest::qWait(100);
+        display->setSpectrum({-60.f, -22.f, -80.f});
+        preview(&screen, "fob-listening");
+        QVERIFY(!display->showingReceipt());
+        display->showSaved(0.38);
+        QVERIFY(display->showingReceipt());
+        QTest::qWait(200);
+        preview(&screen, "fob-saved");
+        panel->setRunning(false);
+        QVERIFY(!display->showingReceipt());
+        QCOMPARE(display->state(), State::Ready);
+        QVERIFY(!stop->isVisible());
+
+        // Losing a selected transmitter while its tab is open returns to Live.
+        page->setDevicesAvailable(true, true);
+        QCOMPARE(notice->accessibleName(), "Transmission off · REPLAY OFF");
+        QVERIFY(locked->isEnabled());
+        tap(locked);
+        QVERIFY(page->transmitPanel()->isVisible());
+        QVERIFY(panel->transmitOptions()->isVisible());
+        const auto options = panel->transmitOptions()->findChildren<QCheckBox *>();
+        QVERIFY(!options.isEmpty());
+        QVERIFY(!panel->replayMode());
+        checkWidth(page);
+        page->setDevicesAvailable(true, false);
+        QVERIFY(button(page, "LIVE")->isChecked());
+        QVERIFY(!locked->isEnabled() && !page->transmitPanel()->isEnabled());
+        QCOMPARE(notice->accessibleName(), "No transmitter selected · REPLAY OFF");
+        for (auto *option : options)
+            QVERIFY(!option->isEnabled());
+        QVERIFY(!panel->transmitOptions()->isEnabled() && !panel->replayMode());
+        QVERIFY(!page->transmitPanel()->transmitEnabled());
+        QCOMPARE(display->state(), State::Ready);
+    }
+
     void deviceDiscovery()
     {
         // Drive the discovery signals without starting a hardware scan.
@@ -1030,10 +1174,13 @@ private slots:
                 QCOMPARE(plot->height(), initial);
             }
             if (tile->text() == "FOB") {
+                auto *locked = button(page, "TX LOCKED");
+                QVERIFY(locked && !locked->isEnabled());
+                QVERIFY(button(page, "LIVE")->isChecked());
+                tap(button(page, "TUNING"));
                 if (!Theme::kSpi)
                     checkFormFits(page);
-                tap(button(page, "CONCURRENT TX"));
-                preview(&window, "concurrent");
+                preview(&window, "fob-tuning");
                 checkWidth(page);
             }
             if (page->findChild<CaptureProgram *>()) {

@@ -136,6 +136,7 @@ private:
     // Replay mode: after two auto segments, stop the concurrent TX noise, drop
     // out of segment capture into a plain monitor, and replay the first signal.
     void enterReplayMonitor();
+    void cancelPendingPlayback();
 
     // Services
     DeviceManager m_deviceManager;
@@ -156,6 +157,9 @@ private:
 
     // Replay-mode session state (armed by the panel's "Replay mode" checkbox).
     bool m_replayActive = false;
+    // Invalidate queued starts even if another run or device is selected
+    // before the old callback is delivered.
+    quint64 m_playbackCancellation = 0;
     // Whether the concurrent TX is dropped once the second segment is captured
     // (the panel's "Disable TX after capture" checkbox). Latched at start.
     bool m_disableTxAfterReplay = true;
