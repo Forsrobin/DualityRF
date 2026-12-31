@@ -19,7 +19,7 @@ class ProgramKey : public QAbstractButton {
 public:
     ProgramKey(const QString &title, Art::Glyph glyph, int number, QWidget *parent)
         : QAbstractButton(parent), m_serial(QStringLiteral("%1").arg(number, 2, 10, QLatin1Char('0'))),
-          m_mark(Art::icon(glyph, 32, Theme::accent)), m_pressed(Art::icon(glyph, 32, Theme::base))
+          m_mark(Art::icon(glyph, Theme::px(32), Theme::accent)), m_pressed(Art::icon(glyph, Theme::px(32), Theme::base))
     {
         setText(title);
         setObjectName(QStringLiteral("programKey"));
@@ -33,7 +33,7 @@ public:
         connect(this, &QAbstractButton::released, &m_lift, [this] { m_lift.start(); });
     }
 
-    QSize sizeHint() const override { return {92, 64}; }
+    QSize sizeHint() const override { return {Theme::px(92), Theme::px(64)}; }
 
     void paintEvent(QPaintEvent *) override
     {
@@ -52,15 +52,15 @@ public:
             p.setPen(QColor("#111117"));
             p.drawLine(1, h - 1, w - 1, h - 1);
         }
-        p.setFont(Theme::mono(10));
+        p.setFont(Theme::mono(Theme::px(10)));
         p.setPen(isDown() ? Theme::base : QColor("#aaa7bb"));
-        p.drawText(6, 14, m_serial);
+        p.drawText(Theme::px(6), Theme::px(14), m_serial);
         const auto lift = m_lift.state() == QAbstractAnimation::Running ? m_lift.currentValue().toReal() : 0.;
         p.translate(0, isDown() ? 2 : qRound(2 * lift));
-        p.drawPixmap((width() - 32) / 2, (height() - 53) / 2, isDown() ? m_pressed : m_mark);
-        p.setFont(Theme::display(14));
+        p.drawPixmap((width() - m_mark.width()) / 2, (height() - Theme::px(53)) / 2, isDown() ? m_pressed : m_mark);
+        p.setFont(Theme::display(Theme::px(14)));
         p.setPen(isDown() ? Theme::base : Theme::paper);
-        p.drawText(QRect(0, height() / 2 + 8, width(), 21), Qt::AlignCenter, text());
+        p.drawText(QRect(0, height() / 2 + Theme::px(8), width(), Theme::px(21)), Qt::AlignCenter, text());
         if (hasFocus() && testAttribute(Qt::WA_KeyboardFocusChange))
             p.fillRect(0, h - 2, width(), 3, Theme::accent);
     }
@@ -84,7 +84,7 @@ HomePage::HomePage(QWidget *parent)
     auto *header = new QLabel(this);
     header->setAccessibleName(QStringLiteral("Duality RF"));
     header->setPixmap(Art::banner());
-    header->setFixedHeight(82);
+    header->setFixedHeight(Theme::px(82));
     root->addWidget(header);
 
     auto *devices = new QHBoxLayout;
@@ -95,15 +95,16 @@ HomePage::HomePage(QWidget *parent)
     connect(m_txBadge, &DeviceBadge::clicked, this, &HomePage::txClicked);
     connect(m_rxBadge, &DeviceBadge::clicked, this, &HomePage::rxClicked);
 
-    m_grid->setContentsMargins(7, 7, 7, 7);
-    m_grid->setSpacing(5);
+    const int margin = Theme::px(7);
+    m_grid->setContentsMargins(margin, margin, margin, margin);
+    m_grid->setSpacing(Theme::px(5));
     root->addLayout(m_grid, 1);
 
     auto *footer = new QHBoxLayout;
     footer->setContentsMargins(10, 0, 7, 6);
     footer->setSpacing(7);
     auto *dial = new QLabel(this);
-    dial->setPixmap(Art::icon(Art::Glyph::Clock, 16, Theme::accent));
+    dial->setPixmap(Art::icon(Art::Glyph::Clock, Theme::px(16), Theme::accent));
     footer->addWidget(dial);
     m_clock->setObjectName(QStringLiteral("clockReadout"));
     footer->addWidget(m_clock);
@@ -113,10 +114,11 @@ HomePage::HomePage(QWidget *parent)
     Theme::setRole(version, "muted");
     footer->addWidget(version);
     footer->addStretch();
-    auto *exit = new QPushButton(Art::icon(Art::Glyph::Power, 16, Theme::tx), tr("EXIT"), this);
+    auto *exit = new QPushButton(Art::icon(Art::Glyph::Power, Theme::px(16), Theme::tx), tr("EXIT"), this);
     exit->setObjectName(QStringLiteral("exitButton"));
     exit->setCursor(Qt::PointingHandCursor);
-    exit->setFixedSize(75, 32);
+    exit->setIconSize(QSize(Theme::px(16), Theme::px(16)));
+    exit->setFixedSize(Theme::px(75), Theme::px(32));
     connect(exit, &QPushButton::clicked, this, &HomePage::exitRequested);
     footer->addWidget(exit);
     root->addLayout(footer);

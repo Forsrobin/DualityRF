@@ -16,6 +16,7 @@
 #include "ui/programs/DevicesProgram.h"
 #include "ui/programs/SessionsProgram.h"
 #include "ui/widgets/WaterfallWidget.h"
+#include "ui/widgets/SpectrumWidget.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -23,6 +24,8 @@
 #include <QFile>
 #include <QFileSystemModel>
 #include <QLabel>
+#include <QLineEdit>
+#include <QSpinBox>
 #include <QListWidget>
 #include <QPushButton>
 #include <QScrollArea>
@@ -61,6 +64,13 @@ void tap(QWidget *widget, QPoint position = {})
                           widget->mapTo(window, position));
     }
     QTest::qWait(200); // let the outgoing page finish animating
+}
+
+void preview(QWidget *widget, const QString &name)
+{
+    const auto dir = qEnvironmentVariable("DUALITYRF_PREVIEW_DIR");
+    if (!dir.isEmpty())
+        QVERIFY(widget->grab().save(dir + "/" + name + ".png"));
 }
 
 void checkWidth(QWidget *page)
@@ -175,7 +185,7 @@ private slots:
         RecordingAnalyzer analyzer;
         QSignalSpy previews(&analyzer, &RecordingAnalyzer::waveformReady);
         SessionsProgram page(&store, &analyzer);
-        page.setFixedSize(320, 420);
+        page.setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight - Theme::px(60));
         page.show();
         // An obsolete request must never populate the newly opened list.
         analyzer.requestWaveform(*session, 4);
@@ -183,6 +193,8 @@ private slots:
         auto *list = page.findChild<QListWidget *>("recordings");
         QVERIFY(list);
         QTRY_COMPARE(previews.size(), 3);
+        QTest::qWait(200);
+        preview(&page, "recordings");
         QCOMPARE(previews[0][0].toInt(), 0);
         QCOMPARE(previews[0][1].value<QVector<float>>(), QVector<float>({0, 1, 0, 0.5f}));
         const auto longClip = previews[1][1].value<QVector<float>>();
@@ -190,10 +202,14 @@ private slots:
         QCOMPARE(longClip.first(), 0.f);
         QCOMPARE(longClip.last(), 1.f);
         QVERIFY(previews[2][1].value<QVector<float>>().isEmpty());
-        QCOMPARE(list->height(), 140);
+        const int paneHeight = list->height();
+        if (Theme::kSpi)
+            QCOMPARE(paneHeight, 140);
+        else
+            QCOMPARE(list->viewport()->height(), 3 * list->item(0)->sizeHint().height());
         QVERIFY(!page.playbackPanel()->isVisible());
         const QRect row = list->visualItemRect(list->item(0));
-        QCOMPARE(row.height(), list->fontMetrics().height() * 2 + 16);
+        QCOMPARE(row.height(), list->fontMetrics().height() * 2 + Theme::px(16));
         const auto image = list->viewport()->grab().toImage();
         int tracePixels = 0;
         for (int x = row.right() - 72; x < row.right(); ++x)
@@ -203,7 +219,7 @@ private slots:
         QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
                           QPoint(row.right() - 20, row.center().y()));
         QCOMPARE(page.playbackPanel()->recordingMetadata().file, "recording_001.iq");
-        QTRY_COMPARE(list->height(), 140); // allow the outer scroll area to relayout
+        QTRY_COMPARE(list->height(), paneHeight); // allow the outer scroll area to relayout
         checkWidth(&page);
         list->verticalScrollBar()->setValue(list->verticalScrollBar()->maximum());
         QTRY_COMPARE(previews.last()[0].toInt(), 4);
@@ -211,10 +227,38 @@ private slots:
         QCOMPARE(previews.size(), 5);
     }
 
+    void spectrumTouch()
+    {
+        if (Theme::kSpi)
+            QSKIP("The resistive SPI panel has no multi-touch.");
+        SpectrumWidget spectrum;
+        spectrum.resize(480, 200);
+        spectrum.setAxis(433.8e6, 2e6);
+        spectrum.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&spectrum));
+        const auto initial = spectrum.grab().toImage();
+        auto *screen = QTest::createTouchDevice();
+        auto touch = QTest::touchEvent(&spectrum, screen, false);
+        touch.press(0, {190, 80}, &spectrum).press(1, {290, 80}, &spectrum).commit();
+        for (int step = 1; step <= 8; ++step) {
+            touch.move(0, {190 - step * 6, 80}, &spectrum)
+                 .move(1, {290 + step * 6, 80}, &spectrum).commit();
+        }
+        touch.release(0, {142, 80}, &spectrum).release(1, {338, 80}, &spectrum).commit();
+        const auto zoomed = spectrum.grab().toImage();
+        QVERIFY(zoomed != initial);
+        touch.press(0, {240, 80}, &spectrum).commit();
+        touch.move(0, {180, 80}, &spectrum).commit();
+        touch.release(0, {180, 80}, &spectrum).commit();
+        QVERIFY(spectrum.grab().toImage() != zoomed);
+        QTest::mouseDClick(&spectrum, Qt::LeftButton);
+        QCOMPARE(spectrum.grab().toImage(), initial);
+    }
+
     void waterfall()
     {
         WaterfallWidget view;
-        view.resize(320, 512);
+        view.resize(Theme::kDisplayWidth, 512);
         // Distinguish the two ends of the buffer and both sides of the wrap.
         for (int row = 0; row < 513; ++row)
             view.addRow({float(-100 + row % 90)});
@@ -231,6 +275,114 @@ private slots:
         QCOMPARE(peak.pixel(1, 0), Theme::spectrumColor(0));
     }
 
+    void numericEntry()
+    {
+        QWidget host;
+        host.setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight);
+        QDoubleSpinBox frequency(&host);
+        frequency.setRange(0.1, 7500);
+        frequency.setDecimals(3);
+        frequency.setSuffix(" MHz");
+        frequency.setValue(433.8);
+        frequency.setGeometry(20, 20, host.width() - 40, Theme::px(36));
+        QSpinBox level(&host);
+        level.setRange(-110, 0);
+        level.setGeometry(20, host.height() - 80, host.width() - 40, Theme::px(36));
+        NumpadOverlay pad(&host);
+        host.show();
+        QTest::qWait(50);
+        QVERIFY(!pad.isVisible());
+        const auto press = [&](const QString &text) {
+            auto *key = button(&pad, text);
+            QVERIFY(key && key->isEnabled());
+            QTest::mouseClick(key, Qt::LeftButton);
+        };
+        QSignalSpy changes(&frequency, &QDoubleSpinBox::valueChanged);
+        tap(&frequency, frequency.rect().center());
+        QVERIFY(pad.isVisible() && pad.y() > frequency.geometry().bottom());
+        press("8");
+        press("6");
+        press("8");
+        press(".");
+        press("3");
+        QCOMPARE(changes.size(), 0);
+        press("CANCEL");
+        QVERIFY(!pad.isVisible());
+        QCOMPARE(frequency.value(), 433.8);
+        tap(&frequency, frequency.rect().center());
+        for (int i = 0; i < 4; ++i)
+            press("9");
+        QVERIFY(!button(&pad, "OK")->isEnabled());
+        QCOMPARE(changes.size(), 0);
+        press("C");
+        QTest::keyClicks(&frequency, "868,125");
+        QTest::keyClick(&frequency, Qt::Key_Return);
+        QCOMPARE(changes.size(), 1);
+        QCOMPARE(frequency.value(), 868.125);
+        QVERIFY(!pad.isVisible());
+
+        const QPoint plus(frequency.width() - 10, frequency.height() / 2);
+        tap(&frequency, plus);
+        QVERIFY(!pad.isVisible());
+        QCOMPARE(frequency.value(), 869.125);
+
+        tap(&level, level.rect().center());
+        QVERIFY(pad.isVisible() && pad.geometry().bottom() < level.y());
+        QVERIFY(!button(&pad, ".")->isEnabled());
+        press("4");
+        press("5");
+        QCOMPARE(level.value(), 0);
+        press("OK");
+        QCOMPARE(level.value(), -45);
+        tap(&level, level.rect().center());
+        press("8");
+        QTest::keyClick(&level, Qt::Key_Escape);
+        QCOMPARE(level.value(), -45);
+        QVERIFY(!pad.isVisible());
+        tap(&level, level.rect().center());
+        press("7");
+        tap(&host, QPoint(host.width() / 2, host.height() / 2));
+        QCOMPARE(level.value(), -45);
+        QVERIFY(!pad.isVisible());
+
+        level.setRange(-120, 20);
+        tap(&level, level.rect().center());
+        press("±");
+        press("6");
+        press("2");
+        press("OK");
+        QCOMPARE(level.value(), -62);
+    }
+
+    void morseKeyboard()
+    {
+        QLineEdit field("CQ");
+        field.setMaxLength(120);
+        field.show();
+        for (bool accept : {false, true}) {
+            QTimer::singleShot(0, &field, [accept] {
+                auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                QTimer::singleShot(2000, dialog, &QDialog::reject);
+                QVERIFY(dialog->width() <= Theme::kDisplayWidth);
+                QVERIFY(dialog->height() <= Theme::kDisplayHeight);
+                auto *draft = dialog->findChild<QLineEdit *>();
+                QVERIFY(draft);
+                draft->selectAll();
+                for (auto *key : {"A", "B", "SPACE", "1", "DEL", "2"}) {
+                    auto *b = button(dialog, key);
+                    QVERIFY(b && b->width() >= Theme::px(28));
+                    QTest::mouseClick(b, Qt::LeftButton);
+                }
+                QCOMPARE(draft->text(), "AB 2");
+                preview(dialog, "morse-keyboard");
+                button(dialog, accept ? "OK" : "CANCEL")->click();
+            });
+            TouchDialogs::editMorseMessage(&field);
+            QCOMPARE(field.text(), accept ? "AB 2" : "CQ");
+        }
+    }
+
     void filePicker()
     {
         QTemporaryDir folder;
@@ -242,13 +394,13 @@ private slots:
         QVERIFY(txt.open(QIODevice::WriteOnly));
         txt.close();
         QWidget host;
-        host.setFixedSize(320, 480);
+        host.setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight);
         host.show();
         QTimer::singleShot(0, &host, [&] {
             auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
             QVERIFY(dialog);
             QTimer::singleShot(5000, dialog, &QDialog::reject);
-            QCOMPARE(dialog->size(), QSize(300, 440));
+            QCOMPARE(dialog->size(), QSize(Theme::kDialogWidth, Theme::kDialogHeight));
             auto *view = dialog->findChild<QListView *>("touchFiles");
             auto *model = dialog->findChild<QFileSystemModel *>();
             QVERIFY(view && model);
@@ -262,6 +414,7 @@ private slots:
             QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier,
                               view->visualRect(index).center());
             QVERIFY(open->isEnabled());
+            preview(dialog, "file-picker");
             open->click();
         });
         QCOMPARE(TouchDialogs::chooseIqFile(&host, iq.fileName()), iq.fileName());
@@ -286,7 +439,7 @@ private slots:
     {
         DeviceManager manager;
         DevicesProgram page(&manager);
-        page.setFixedSize(320, 400);
+        page.setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight - Theme::px(80));
         page.show();
         auto *open = page.findChild<QPushButton *>("rxCorrections");
         QVERIFY(open);
@@ -298,7 +451,8 @@ private slots:
                 auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
                 QVERIFY(dialog);
                 QTimer::singleShot(3000, dialog, &QDialog::reject);
-                QVERIFY(dialog->width() <= 320 && dialog->height() <= 480);
+                QVERIFY(dialog->width() <= Theme::kDisplayWidth && dialog->height() <= Theme::kDisplayHeight);
+                preview(dialog, "corrections");
                 auto *dc = button(dialog, "Remove DC offset");
                 auto *iq = button(dialog, "Balance I/Q");
                 auto *shift = button(dialog, "Offset tuning");
@@ -331,7 +485,7 @@ private slots:
         window.show();
         auto *stack = qobject_cast<QStackedWidget *>(window.centralWidget());
         QVERIFY(stack);
-        QCOMPARE(window.size(), QSize(320, 480));
+        QCOMPARE(window.size(), Theme::kSpi ? QSize(320, 480) : QSize(480, 800));
         QCOMPARE(window.minimumSize(), window.maximumSize());
         auto *home = window.findChild<HomePage *>();
         QVERIFY(home);
@@ -339,8 +493,10 @@ private slots:
         const auto first = window.grab().toImage();
         QTest::qWait(500);
         QVERIFY(window.grab().toImage() != first);
+        preview(&window, "boot");
         QTRY_COMPARE_WITH_TIMEOUT(stack->currentWidget(), home, 3500);
         QTest::qWait(200);
+        preview(&window, "home");
         const auto tiles = home->findChildren<QAbstractButton *>("programKey");
         QCOMPARE(tiles.size(), 12);
         QVERIFY(button(home, "MORSE"));
@@ -354,14 +510,32 @@ private slots:
             QVERIFY(page);
             QCOMPARE(page->findChild<QLabel *>("programTitle")->text(), tile->text());
             QVERIFY(window.statusBar()->isVisible());
+            preview(&window, tile->text());
             page->setRxName("Very long receiver name including serial number");
             page->setTxName("Very long transmitter name including serial number");
             QCoreApplication::processEvents();
             checkWidth(page);
+            if (!Theme::kSpi) {
+                for (auto *b : page->findChildren<QAbstractButton *>()) {
+                    if (b->isVisible() && !b->text().isEmpty())
+                        QVERIFY2(b->height() >= 48, qPrintable(b->text()));
+                }
+                for (auto *box : page->findChildren<QAbstractSpinBox *>()) {
+                    if (!box->isVisible())
+                        continue;
+                    auto *editor = box->findChild<QLineEdit *>();
+                    QVERIFY(editor && box->height() >= 48);
+                    QVERIFY2(editor->fontMetrics().horizontalAdvance(box->text()) <= editor->width(),
+                             qPrintable(box->text()));
+                }
+            }
             for (auto *badge : page->findChildren<DeviceBadge *>())
                 QVERIFY(page->rect().contains(badge->mapTo(page, badge->rect().bottomRight())));
+            page->setRxName({});
+            page->setTxName({});
             if (tile->text() == "FOB") {
                 tap(button(page, "CONCURRENT TX"));
+                preview(&window, "concurrent");
                 checkWidth(page);
                 tap(button(page, "SESSIONS"));
                 checkWidth(page);
@@ -395,6 +569,7 @@ private slots:
                 QVERIFY(pad && pad->isVisible());
                 QTest::qWait(200);
                 QVERIFY(window.rect().contains(pad->geometry()));
+                preview(&window, "keypad");
                 tap(button(pad, "C"));
                 tap(button(pad, "2"));
                 tap(button(pad, "DEL"));
@@ -418,7 +593,7 @@ private slots:
                     auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
                     QVERIFY(dialog);
                     QTimer::singleShot(3000, dialog, &QDialog::reject);
-                    QVERIFY(dialog->width() <= 320 && dialog->height() <= 480);
+                    QVERIFY(dialog->width() <= Theme::kDisplayWidth && dialog->height() <= Theme::kDisplayHeight);
                     auto *cancel = button(dialog, "CANCEL");
                     QVERIFY(cancel);
                     cancel->click();

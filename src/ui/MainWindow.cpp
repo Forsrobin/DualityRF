@@ -60,7 +60,7 @@ MainWindow::MainWindow(bool discoverDevices)
       m_repeaterPipeline(&m_repeaterProcessor) {
   setWindowTitle(QStringLiteral("DUALITY RF"));
 
-  // Fixed 320x480 portrait popout: not resizable. Equal min/max size is also
+  // Fixed native portrait popout: not resizable. Equal min/max size is also
   // what makes Wayland tiling compositors (e.g. Hyprland) float it as a popup
   // instead of tiling it to fill the output.
   setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight);

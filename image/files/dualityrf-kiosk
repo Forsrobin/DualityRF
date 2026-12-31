@@ -1,16 +1,39 @@
 #!/bin/sh
 set -eu
-# SPI may register before or after the Pi's built-in framebuffer.
+
+# The Pi's vc4 display controller and v3d renderer can probe in either order.
+# Use the device that owns the actual DSI connector. Keep HDMI out of the
+# desktop geometry so libinput maps the panel to the whole Qt screen.
+for port in /sys/class/drm/card*-DSI-*; do
+    [ -r "$port/status" ] && [ "$(cat "$port/status")" = connected ] || continue
+    grep -qx '800x480' "$port/modes" || continue
+    connector=${port##*/}
+    card=/dev/dri/${connector%%-*}
+    [ -w "$card" ] || continue
+    export DUALITYRF_DISPLAY=dsi
+    export QT_QPA_PLATFORM=eglfs QT_QPA_EGLFS_INTEGRATION=eglfs_kms
+    export QT_QPA_EGLFS_HIDECURSOR=1
+    export QT_QPA_EGLFS_KMS_CONFIG="$XDG_RUNTIME_DIR/dualityrf-kms.json"
+    printf '{"device":"%s","hwcursor":false,"outputs":[{"name":"HDMI1","mode":"off"},{"name":"HDMI2","mode":"off"}]}\n' \
+        "$card" > "$QT_QPA_EGLFS_KMS_CONFIG"
+    export QT_QPA_EGLFS_ROTATION=${DUALITYRF_DSI_ROTATION:--90}
+    case "$QT_QPA_EGLFS_ROTATION" in
+        -90) export QT_QPA_LIBINPUT_TOUCH_MATRIX="0 1 0 -1 0 1" ;;
+         90) export QT_QPA_LIBINPUT_TOUCH_MATRIX="0 -1 1 1 0 0" ;;
+          *) echo 'DSI rotation must be -90 or 90' >&2; exit 1 ;;
+    esac
+    exec /usr/local/bin/duality_rf --kiosk
+done
+
+# The 3.5-inch SPI fallback already rotates the framebuffer in its overlay.
 for fb in /sys/class/graphics/fb[0-9]*; do
     [ -r "$fb/virtual_size" ] || continue
     [ "$(cat "$fb/virtual_size")" = 320,480 ] || continue
     [ -w "/dev/${fb##*/}" ] || continue
-    panel="/dev/${fb##*/}"
-    break
+    export DUALITYRF_DISPLAY=spi
+    export QT_QPA_PLATFORM="linuxfb:fb=/dev/${fb##*/}"
+    export QT_QPA_LIBINPUT_TOUCH_MATRIX="${DUALITYRF_SPI_MATRIX:--1.127 0 1.083 0 -1.1291 1.0812}"
+    exec /usr/local/bin/duality_rf --kiosk
 done
-if [ -z "${panel:-}" ]; then
-    echo 'Waiting for the 320x480 SPI framebuffer' >&2
-    exit 1
-fi
-export QT_QPA_PLATFORM="linuxfb:fb=$panel"
-exec /usr/local/bin/duality_rf --kiosk
+echo 'Waiting for an 800x480 DSI panel or 320x480 SPI framebuffer' >&2
+exit 1

@@ -11,7 +11,7 @@ struct SpectrumMarker {
     float powerDb = 0.0f;
 };
 
-// FFT trace display with horizontal zoom (wheel), pan (drag) and optional
+// FFT trace display with horizontal zoom (pinch or wheel), pan (drag) and optional
 // peak hold. Supports a secondary trace for A/B comparison in the debug
 // workspace, detected-peak markers and a shaded capture-range band. The primary
 // trace is teal, the comparison trace purple and peak hold coral.
@@ -31,6 +31,7 @@ public:
     void clear();
 
 protected:
+    bool event(QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
@@ -42,6 +43,7 @@ private:
     double visibleStart() const { return m_viewCenter - 0.5 / m_zoom; }
     double visibleWidth() const { return 1.0 / m_zoom; }
     void clampView();
+    void zoomAt(double factor, double previousX, double currentX);
     // Pixel x-position of an absolute frequency in the current view, or -1
     // if it falls outside the visible window.
     int frequencyToX(double hz) const;

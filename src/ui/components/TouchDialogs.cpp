@@ -4,7 +4,9 @@
 #include <QCheckBox>
 #include <QDialog>
 #include <QFileSystemModel>
+#include <QGridLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListView>
 #include <QPushButton>
 #include <QScroller>
@@ -22,7 +24,7 @@ public:
     {
         setWindowTitle(title);
         setObjectName(QStringLiteral("touchDialog"));
-        setFixedWidth(300);
+        setFixedWidth(Theme::kDialogWidth);
         auto *root = new QVBoxLayout(this);
         auto *heading = new QLabel(title, this);
         Theme::setRole(heading, "section");
@@ -43,6 +45,43 @@ public:
     QPushButton *acceptButton;
 };
 } // namespace
+
+void editMorseMessage(QLineEdit *field)
+{
+    Sheet sheet(field, QObject::tr("MORSE MESSAGE"), QObject::tr("OK"));
+    Theme::setRole(sheet.acceptButton, "primary");
+    auto *edit = new QLineEdit(field->text(), &sheet);
+    edit->setMaxLength(field->maxLength());
+    edit->setClearButtonEnabled(true);
+    sheet.content->addWidget(edit);
+    auto *keys = new QGridLayout;
+    keys->setSpacing(Theme::px(3));
+    sheet.content->addLayout(keys);
+    const auto key = [&](const QString &text, int row, int col, int span = 1) {
+        auto *b = new QPushButton(text, &sheet);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setAutoDefault(false);
+        b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        keys->addWidget(b, row, col, 1, span);
+        return b;
+    };
+    // Only offer characters supported by the Morse encoder.
+    const QString chars = QStringLiteral("ABCDEFGHIJKLMNOPQRSTUVWXYZ.,1234567890?/@=+-");
+    for (int i = 0; i < chars.size(); ++i) {
+        const QString letter(chars[i]);
+        QObject::connect(key(letter, i / 7, i % 7), &QPushButton::clicked,
+                         edit, [edit, letter] { edit->insert(letter); });
+    }
+    QObject::connect(key(QObject::tr("SPACE"), 6, 2, 3), &QPushButton::clicked,
+                     edit, [edit] { edit->insert(" "); });
+    auto *del = key(QObject::tr("DEL"), 6, 5, 2);
+    del->setAutoRepeat(true);
+    QObject::connect(del, &QPushButton::clicked, edit, &QLineEdit::backspace);
+    edit->setFocus();
+    edit->selectAll();
+    if (sheet.exec() == QDialog::Accepted)
+        field->setText(edit->text());
+}
 
 bool editRxCorrections(QWidget *parent, RxCorrections &settings)
 {
@@ -93,7 +132,7 @@ bool confirmDelete(QWidget *parent, const QString &title, const QString &message
 QString chooseIqFile(QWidget *parent, const QString &currentPath)
 {
     Sheet sheet(parent, QObject::tr("SELECT IQ FILE"), QObject::tr("OPEN"));
-    sheet.setFixedHeight(440);
+    sheet.setFixedHeight(Theme::kDialogHeight);
     Theme::setRole(sheet.acceptButton, "primary");
     sheet.acceptButton->setEnabled(false);
 
@@ -136,7 +175,7 @@ QString chooseIqFile(QWidget *parent, const QString &currentPath)
     const auto select = [=, open = sheet.acceptButton](const QModelIndex &index) {
         const auto info = model->fileInfo(index);
         const bool valid = index.isValid() && info.isFile() && info.isReadable();
-        selection->setText(valid ? selection->fontMetrics().elidedText(info.fileName(), Qt::ElideMiddle, 266)
+        selection->setText(valid ? selection->fontMetrics().elidedText(info.fileName(), Qt::ElideMiddle, Theme::kDialogWidth - 34)
                                  : QObject::tr("Select a file"));
         open->setEnabled(valid);
     };
@@ -145,7 +184,7 @@ QString chooseIqFile(QWidget *parent, const QString &currentPath)
         files->setCurrentIndex({});
         select({});
         up->setEnabled(!dir.isRoot());
-        location->setText(location->fontMetrics().elidedText(dir.absolutePath(), Qt::ElideLeft, 266));
+        location->setText(location->fontMetrics().elidedText(dir.absolutePath(), Qt::ElideLeft, Theme::kDialogWidth - 34));
     };
     QObject::connect(files->selectionModel(), &QItemSelectionModel::currentChanged, &sheet, select);
     QObject::connect(files, &QListView::clicked, &sheet, [=](const QModelIndex &index) {

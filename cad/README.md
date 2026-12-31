@@ -29,7 +29,7 @@ Dimensions cover printed parts. Allow extra space for plugs, cables, whips, feet
 
 ![HackRF base, compute deck, display and optional cradle laid out separately](Views/Layers.jpg)
 
-Open Viewer.html locally with WebGL enabled. Choose Pocket or Stacked, then drag the separation slider. For a side view, choose **DSI path · estimate** and lift the screen. The orange strip shows the seated routing concept. It stays with the Pi during separation. In Blender, scrub frames 1–100. The original launcher on the glass illustrates scale. The existing SD image still targets the 320 × 480 SPI HAT. This display needs a separate DSI boot configuration, portrait output, UI scaling and touch mapping.
+Open Viewer.html locally with WebGL enabled. Choose Pocket or Stacked, then drag the separation slider. For a side view, choose **DSI path · estimate** and lift the screen. The orange strip shows the seated routing concept. It stays with the Pi during separation. In Blender, scrub frames 1–100. The original launcher on the glass illustrates scale. The [Pi image guide](../docs/PI_IMAGE.md#display-and-touch) covers the 480 × 800 DSI profile, ribbon connection and touch orientation. Check the [native UI previews](../docs/UI.md) for the current layout.
 
 ## Before ordering
 

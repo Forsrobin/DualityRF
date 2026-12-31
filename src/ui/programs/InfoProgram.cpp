@@ -48,7 +48,7 @@ InfoProgram::InfoProgram(QWidget *parent)
     column->setContentsMargins(12, 12, 12, 12);
 
     auto *banner = new QLabel(content);
-    banner->setPixmap(Art::banner().scaledToWidth(282, Qt::SmoothTransformation));
+    banner->setPixmap(Art::banner().scaledToWidth(Theme::px(282), Qt::SmoothTransformation));
     column->addWidget(banner, 0, Qt::AlignHCenter);
     column->addWidget(makeHeading(tr("DUALITY RF   /   v%1").arg(QLatin1String(kVersion)), content));
     column->addWidget(makeBody(

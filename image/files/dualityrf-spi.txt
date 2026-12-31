@@ -1,0 +1,4 @@
+# Waveshare 3.5inch RPi LCD (B) V2, ILI9486 and ADS7846 on SPI0.
+dtparam=spi=on
+dtoverlay=waveshare35b-v2,rotate=180,speed=16666667
+dtoverlay=

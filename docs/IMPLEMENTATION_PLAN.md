@@ -24,7 +24,7 @@ sketch. The current state (see [UI.md](UI.md), [ARCHITECTURE.md](ARCHITECTURE.md
 [RELEASE.md](RELEASE.md)):
 
 - **Home-launcher UI, not docks.** The dock/menu layout was replaced by a
-  fixed 320×480 `QStackedWidget`: boot `SplashPage` → `HomePage` grid launcher
+  fixed 480×800 (DSI) or 320×480 (SPI) `QStackedWidget`: boot `SplashPage` → `HomePage` grid launcher
   → `ProgramScreen`-wrapped programs. `src/ui/` is split into
   `components/ · widgets/ · panels/ · programs/`.
 - **Programs are modular.** Feature screens live in `src/ui/programs/` as

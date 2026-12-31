@@ -68,7 +68,7 @@ void WaterfallWidget::paintEvent(QPaintEvent *)
         for (int y = 0; y < height(); y += 5)
             painter.drawLine(0, y, 4, y);
         painter.setPen(Theme::muted);
-        painter.setFont(Theme::mono(10));
+        painter.setFont(Theme::mono(Theme::px(10)));
         painter.drawText(rect(), Qt::AlignCenter, tr("WATERFALL  /  NO DATA"));
         return;
     }

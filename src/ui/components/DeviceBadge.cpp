@@ -10,7 +10,7 @@ DeviceBadge::DeviceBadge(Direction direction, QWidget *parent)
 {
     setText(direction == Direction::Tx ? QStringLiteral("TX") : QStringLiteral("RX"));
     setCursor(Qt::PointingHandCursor);
-    setMinimumSize(44, 30);
+    setMinimumSize(Theme::px(44), Theme::kSpi ? 30 : 48);
     setDeviceName({});
 }
 
@@ -25,24 +25,24 @@ void DeviceBadge::setDeviceName(const QString &name)
 
 QSize DeviceBadge::sizeHint() const
 {
-    return {m_name.isEmpty() ? 46 : 79, 32};
+    return {Theme::px(m_name.isEmpty() ? 46 : 79), Theme::px(32)};
 }
 
 void DeviceBadge::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     const auto &color = m_direction == Direction::Rx ? Theme::rx : Theme::tx;
-    const bool wide = width() > 95;
-    const int left = wide ? 9 : 3;
+    const bool wide = width() > Theme::px(95);
+    const int left = Theme::px(wide ? 9 : 3);
     const int y = height() / 2;
     p.fillRect(rect(), isDown() ? Theme::edge : Theme::panel);
-    p.setFont(Theme::display(12));
+    p.setFont(Theme::display(Theme::px(12)));
     p.setPen(color);
-    p.drawText(QRect(left, 0, 20, height()), Qt::AlignCenter, text());
-    p.setFont(Theme::mono(11));
+    p.drawText(QRect(left, 0, Theme::px(20), height()), Qt::AlignCenter, text());
+    p.setFont(Theme::mono(Theme::px(11)));
     p.setPen(m_name.isEmpty() ? Theme::muted : Theme::paper);
     const QString label = m_name.isEmpty() ? (wide ? tr("No device") : tr("—")) : m_name;
-    const QRect field(left + 25, 0, width() - left - (wide ? 49 : 26), height());
+    const QRect field(left + Theme::px(25), 0, width() - left - Theme::px(wide ? 49 : 26), height());
     p.drawText(field, Qt::AlignLeft | Qt::AlignVCenter,
                p.fontMetrics().elidedText(label, Qt::ElideRight, field.width()));
     if (wide) {

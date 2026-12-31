@@ -1,8 +1,10 @@
 # DualityRF on a Raspberry Pi 5
 
-The SD image boots straight into the 320 × 480 portrait UI. The intended hardware is a
-Pi 5, [Waveshare 3.5-inch RPi LCD (B)](https://www.electrokit.com/3.5ips-480x320px-hat-med-touch)
-with the V2 controller, HackRF One and RTL-SDR Blog V3. You can boot without the radios attached.
+The SD image boots into **480 × 800 portrait** on a Raspberry Pi 5 with the
+[Waveshare 4.3″ DSI LCD](https://www.electrokit.com/4.3lcd-800x480px-dsi-med-touch).
+The same image also supports the [3.5″ SPI LCD (B) V2](https://www.electrokit.com/3.5ips-480x320px-hat-med-touch)
+in 320 × 480 portrait. Select the panel before first boot. The HackRF One and
+RTL-SDR Blog V3 can be disconnected during setup.
 
 ## Download and flash
 
@@ -15,7 +17,8 @@ with the V2 controller, HackRF One and RTL-SDR Blog V3. You can boot without the
 3. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/) select the Pi 5,
    **Use custom**, the downloaded `.img.xz` and the target microSD card.
    Skip OS customisation and let Imager verify the write.
-4. Fit the HAT with the power disconnected. Insert the card and power on.
+4. Check [display and touch](#display-and-touch) below. With power disconnected,
+   attach the DSI ribbon or SPI HAT. Insert the card and power on.
    The first boot expands the ext4 partition to fill the card before starting the UI.
    Check the display orientation and tap buttons near all four corners. Open Devices
    to check that the connected radios appear.
@@ -93,31 +96,47 @@ keep the default profile unless you explicitly set the same variable.
 
 ## Display and touch
 
-The default uses the [Waveshare LCD (B) V2 overlay](https://www.waveshare.com/wiki/3.5inch_RPi_LCD_%28B%29)
-with `rotate=180` for the printed enclosure. The service looks for a writable 320 × 480 framebuffer, regardless of
-its device number. Qt draws directly to it with `linuxfb`. A missing panel or a
-different resolution causes the service to retry.
+### 4.3″ DSI LCD
 
-**If the display is upright but you have to tap below Back or the home tile numbers,**
-power down the Pi and open the card's `BOOT` partition on another machine. For the
-printed enclosure, copy [dualityrf.env](../image/files/dualityrf.env) to the root of
-`BOOT`, replacing the existing file. Leave `config.txt` alone. Eject the card and
-reboot. This preserves recordings and settings.
+Use a build containing `dualityrf-dsi.txt` on the boot partition. Earlier SPI-only
+images need a new build. The [Waveshare guide](https://www.waveshare.com/wiki/4.3inch_DSI_LCD)
+specifies Rev 2.2 for direct Pi 5 use. Confirm the label on the board.
 
-The [Qt touch matrix](https://doc.qt.io/qt-6.8/inputs-linux-device.html) adjusts the
-vendor's initial calibration. In the enclosure, reported taps move down about 16 px
-at the top and 8 px in the middle. The bottom edge and horizontal positions stay
-fixed. Check Back, the first row of numbers and a bottom control with the stylus.
+1. With the Pi off, connect the 22-to-15-pin ribbon to **CAM/DISP 0** near Ethernet.
+   The image selects `include dualityrf-dsi.txt` in `BOOT/config.txt` by default.
+   For **CAM/DISP 1**, remove `,dsi0` in `BOOT/dualityrf-dsi.txt`.
+   The `vc4-kms-dsi-7inch` overlay name is intentional for this Waveshare model.
+2. On boot the kiosk looks for a connected 800 × 480 DSI mode and uses the matching
+   DRM card. [Qt EGLFS](https://doc.qt.io/qt-6/embedded-linux.html) presents the
+   widget UI in portrait. The launcher applies the inverse rotation to
+   [libinput touch coordinates](https://doc.qt.io/qt-6/inputs-linux-device.html).
+3. If both ends are reversed in the enclosure, power down, change
+   `DUALITYRF_DSI_ROTATION=-90` to `DUALITYRF_DSI_ROTATION=90` in `BOOT/dualityrf.env`
+   and reboot. That single setting rotates both the picture and touch.
+4. Check all four corners, Back and the keypad with a finger. Test pinch zoom
+   on a spectrum. Compare the waterfall with the panel idle and updating.
+   Actual orientation, touch accuracy and radio interference need a hardware test.
 
-To change the display orientation, update **both** files using the same row below.
+### 3.5″ SPI LCD (B) V2
 
-| Orientation | `config.txt` | `dualityrf.env` |
+On images with both profiles, change `include dualityrf-dsi.txt` to
+`include dualityrf-spi.txt` in `BOOT/config.txt` before booting the HAT. Use only one
+include. The [Waveshare LCD (B) V2 overlay](https://www.waveshare.com/wiki/3.5inch_RPi_LCD_%28B%29)
+rotates the framebuffer 180°. The service selects a writable 320 × 480 framebuffer
+by size and runs Qt with `linuxfb`. The service retries if neither panel is ready.
+
+The SPI calibration shifts reported taps down about 16 px at the top and 8 px
+in the middle. The bottom edge and horizontal positions stay fixed. For a different
+mounting orientation, change the following pair together with the Pi powered off.
+
+| Orientation | `BOOT/dualityrf-spi.txt` | `BOOT/dualityrf.env` |
 | --- | --- | --- |
-| Enclosure (default) | `dtoverlay=waveshare35b-v2,rotate=180,speed=16666667` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="-1.127 0 1.083 0 -1.1291 1.0812"` |
-| Original portrait | `dtoverlay=waveshare35b-v2,rotate=0,speed=16666667` | `QT_QPA_LIBINPUT_TOUCH_MATRIX="1.127 0 -0.083 0 1.1291 -0.0812"` |
+| Enclosure | `dtoverlay=waveshare35b-v2,rotate=180,speed=16666667` | `DUALITYRF_SPI_MATRIX="-1.127 0 1.083 0 -1.1291 1.0812"` |
+| Original portrait | `dtoverlay=waveshare35b-v2,rotate=0,speed=16666667` | `DUALITYRF_SPI_MATRIX="1.127 0 -0.083 0 1.1291 -0.0812"` |
 
-If the display stays blank, check the board revision and HAT seating first.
-Other 3.5-inch Waveshare models can use different controllers.
+Older SPI-only images keep the overlay in `BOOT/config.txt` and use
+`QT_QPA_LIBINPUT_TOUCH_MATRIX` in `BOOT/dualityrf.env`. Use the same six numbers
+for the matching rotation on those images.
 
 ### Display clock and interference test
 
@@ -137,13 +156,13 @@ plot per second. Actual rates depend on the changed area and driver overhead.
 | --- | --- | --- |
 | Vendor default | 433.017, 433.910, 434.804 MHz | Observed on the assembled Pi |
 | `speed=12500000` | 433.576, 434.357 MHz | Observed with no further false captures |
-| `speed=16666667` (image default) | 433.315 and 434.358 MHz | Smooth display. The weaker 434.358 MHz peak was below the detection threshold. |
+| `speed=16666667` (SPI default) | 433.315 and 434.358 MHz | Smooth display. The weaker 434.358 MHz peak was below the detection threshold. |
 
 Compare LOOKING at 433.900 MHz and 2.000 MS/s with the same gain, antenna
 position and RX corrections. Check the waterfall and stylus for glitches.
 Test FOB separately at 433.800 MHz and ±40 kHz for false triggers.
 
-To switch speeds without reflashing, power down, back up `BOOT/config.txt`
+To switch speeds without reflashing, power down, back up `BOOT/dualityrf-spi.txt`
 and change only the `speed` value on the Waveshare line. Keep the rotation
 and touch matrix unchanged. Eject the card and reboot. If the screen goes
 blank, shows corruption or false captures return, restore `speed=12500000`.

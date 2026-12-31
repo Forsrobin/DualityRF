@@ -15,7 +15,10 @@ Open [GitHub Releases](https://github.com/Forsrobin/DualityRF/releases) and down
 `dualityrf-<version>-pi5-arm64.img.xz` from the release assets. Select **Use custom**
 in Raspberry Pi Imager and choose the compressed file.
 **Flashing erases the card. Back up your sessions first.**
-The Pi boots straight into the portrait app on the Waveshare 3.5-inch LCD (B) V2.
+New images default to **480 × 800 portrait** on a Waveshare 4.3″ DSI LCD
+connected to CAM/DISP 0. See the [touchscreen previews](docs/UI.md) and
+[display instructions](docs/PI_IMAGE.md#display-and-touch) for the 3.5″ SPI option.
+Earlier releases may only support SPI.
 The image includes drivers for the HackRF One and RTL-SDR Blog V3.
 
 The [Release workflow](https://github.com/Forsrobin/DualityRF/actions/workflows/release.yml)
@@ -68,7 +71,7 @@ See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot 
 - Debug program: A/B comparison of recordings with overlaid FFTs, offline
   waterfall, side-by-side metadata, occupied bandwidth (99 %), mean/peak
   power and peak offset measurements.
-- Fixed 320 × 480 portrait touchscreen interface for the Raspberry Pi.
+- Fixed portrait touchscreen interface at 480 × 800 (DSI) or 320 × 480 (SPI).
   The animated boot and 12-key launcher use a weathered radio-tower skyline,
   purple controls, teal receiver indicators and coral transmit warnings.
   Fonts and artwork are available offline.
@@ -168,9 +171,9 @@ Inspect the [layers](cad/Views/Guide.jpg), open the [offline 3D viewer](cad/View
 locally or print the [full-size fit template](cad/Fit-check.pdf). V3 reuses the
 HackRF base and optional battery cradle. The new parts are the
 [black Pi deck](cad/B_DSI_deck.3mf) and [purple display guard](cad/F_DSI_guard.3mf).
-The design still needs a physical fit test and a DSI boot configuration.
+The design still needs a physical fit test. See the [DSI setup guide](docs/PI_IMAGE.md#display-and-touch) for the ribbon connection and touch orientation.
 
-The current SD image targets the **3.5″ SPI HAT**. Its [V2.2 build guide](cad/legacy/README.md)
+For the **3.5″ SPI HAT**, select the SPI profile. The [V2.2 build guide](cad/legacy/README.md)
 and [offline viewer](cad/legacy/Viewer.html) are in `cad/legacy/`. The guide covers
 [display fit](cad/legacy/README.md#display-fit), [antenna layout](cad/legacy/Views/Layout.png),
 [stylus grip](cad/legacy/README.md#two-mark-spring) and

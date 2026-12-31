@@ -9,18 +9,11 @@ class QAbstractSpinBox;
 
 namespace duality {
 
-// On-screen numeric keypad for touch use. It installs an application-wide focus
-// filter and, whenever a QSpinBox / QDoubleSpinBox anywhere in the app gains
-// focus, appears at the bottom of its host window so the value can be tapped in.
-// A header row shows the original value alongside the live edit, and every key
-// commits into the field as it is pressed. All keys are Qt::NoFocus so tapping
-// them never steals focus from the field being edited (the standard on-screen
-// keyboard trick).
+// A draft numeric edit stays separate from the live radio settings until OK.
+// The pad docks opposite the field and its buttons leave focus on the field.
 class NumpadOverlay : public QWidget {
     Q_OBJECT
 public:
-    // `host` is the window the pad overlays (its bottom strip). The pad parents
-    // itself to `host` and starts hidden.
     explicit NumpadOverlay(QWidget *host);
 
 protected:
@@ -41,9 +34,9 @@ private:
     void clearInput();
     void toggleSign();
 
-    void commit();        // push the buffer into the target (clamped by it)
+    void commit();
     void updateDisplay(); // refresh the current / new header labels
-    void reposition();    // pin to the bottom strip of the host
+    void reposition();
 
     QPushButton *makeKey(const QString &label);
 
@@ -54,8 +47,13 @@ private:
 
     QLabel *m_currentLabel;
     QLabel *m_newLabel;
-    QPushButton *m_dotKey;  // decimal keys, disabled for integer fields
-    QPushButton *m_commaKey;
+    double m_minimum = 0;
+    double m_maximum = 0;
+    int m_decimals = 0;
+    bool m_replace = true;
+
+    QPushButton *m_dotKey;
+    QPushButton *m_doneKey;
     QPushButton *m_signKey; // enabled only when the field allows negatives
 };
 

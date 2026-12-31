@@ -46,7 +46,7 @@ void apply(QApplication &app)
         QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/%1.ttf").arg(QLatin1String(name)));
 
     QFont font(QStringLiteral("Noto Sans"));
-    font.setPixelSize(12);
+    font.setPixelSize(kSpi ? 12 : 17);
     font.setWeight(QFont::Medium);
     app.setFont(font);
     QPalette palette;
@@ -180,7 +180,45 @@ QStatusBar { border-top: 1px solid @edge; color: @paper; background: @panel; fon
 #NumpadHeader QLabel { color: @muted; font-family: "Noto Sans Mono"; }
 #NumpadHeader #newValue { color: @accent; }
 #NumpadOverlay QPushButton { font-size: 16px; }
+#NumpadOverlay #cancelKey { font-size: 12px; padding: 2px; }
+#NumpadHeader #newValue[role="invalid"] { color: @tx; }
 )");
+    // The DSI panel is finger-operated. Give controls a 48 px hit area
+    // including padding and borders, keeping the plot and separator lines crisp.
+    if (!kSpi) {
+        sheet += QStringLiteral(R"(
+QWidget { font-size: 17px; }
+#clockReadout { font-size: 19px; }
+#versionLabel, QStatusBar { font-size: 16px; }
+QStatusBar { min-height: 32px; }
+QLabel[role="title"], #infoHeader QLabel, #touchDialog QLabel[role="section"] { font-size: 22px; }
+#programTitle { font-size: 20px; }
+#helpBody { font-size: 18px; }
+QPushButton, QComboBox, QLineEdit, QAbstractSpinBox {
+    padding: 8px 10px; min-height: 30px;
+}
+#touchDialog QPushButton { min-height: 32px; }
+#touchFiles::item, QComboBox QAbstractItemView::item { min-height: 50px; }
+#scanStart { font-size: 23px; }
+#panelTabBar QPushButton, #vizSwitchRow QPushButton {
+    font-size: 16px; min-height: 35px; padding: 5px 6px;
+}
+QComboBox { padding-right: 50px; }
+QComboBox::drop-down { width: 46px; }
+QComboBox::down-arrow { width: 16px; height: 11px; }
+QAbstractSpinBox { padding: 8px 6px; }
+QAbstractSpinBox::down-button, QAbstractSpinBox::up-button { width: 46px; height: 46px; }
+QAbstractSpinBox::down-arrow, QAbstractSpinBox::up-arrow { width: 16px; height: 12px; }
+QCheckBox { min-height: 48px; spacing: 12px; }
+QCheckBox::indicator { width: 26px; height: 26px; }
+QCheckBox::indicator:checked { width: 18px; height: 18px; border-width: 5px; }
+QScrollBar:vertical { width: 18px; }
+QScrollBar::handle { min-height: 48px; }
+#NumpadOverlay QPushButton { font-size: 23px; }
+#NumpadOverlay #cancelKey { font-size: 17px; }
+#NumpadHeader QLabel { font-size: 18px; }
+)");
+    }
     sheet.replace(QStringLiteral("@base"), base.name());
     sheet.replace(QStringLiteral("@panel"), panel.name());
     sheet.replace(QStringLiteral("@edge"), edge.name());

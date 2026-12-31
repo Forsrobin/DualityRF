@@ -1,6 +1,5 @@
-# Waveshare 3.5inch RPi LCD (B) V2, ILI9486 and ADS7846 on SPI0.
 [all]
-dtparam=spi=on
-dtoverlay=waveshare35b-v2,rotate=180,speed=16666667
-dtoverlay=
+# For the 3.5-inch SPI HAT change the include to dualityrf-spi.txt.
+display_auto_detect=0
+include dualityrf-dsi.txt
 disable_splash=1
