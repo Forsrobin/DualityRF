@@ -58,13 +58,14 @@ const $=id=>document.getElementById(id);
 const items=__ITEMS__,lift=__EXPLODE__;
 const layers=[
  ["All layers",[...Object.keys(lift),"Pen"]],["01   HackRF base",["Base","HackRF","Upper"]],
- ["02   Compute deck",["Deck","Power","Pi","RTL","Elbow","Side","Pen"]],["03   Display and guard",["LCD","Guard"]],
+ ["02   Compute deck",["Deck","Power","Pi","RTL","Elbow","Side","Pen","Ribbon"]],["03   Display and guard",["LCD","Guard"]],
  ["04   Battery cradle",["Battery","Cradle"]],["HackRF One",["HackRF"]],
  ["RTL-SDR Blog V3",["RTL"]],["Printed parts",["Cradle","Base","Deck","Guard"]],
  ["Stylus travel",["Deck","Pi","Power","RTL","Elbow","Pen"]],
  ["Antenna routing",["HackRF","RTL","Elbow","Upper","Side"]],
  ["microSD travel",["Deck","Pi","Power","RTL","Elbow","Pen"]]
 ];
+if('Ribbon' in lift)layers.push(["DSI path · estimate",["Deck","Pi","Power","Ribbon","LCD"]]);
 const stylusView=()=>layer===8;
 const cardView=()=>layer===10;
 let pose='straight';
@@ -102,6 +103,7 @@ function reset(){
  pan=[0,0];yaw=.56;pitch=layer===6 ? .18 : layer===0||layer===7 ? .43 : .56;zoom=1;
  if(layer===6)yaw=1.18;
  if(layer===9){yaw=.02;pitch=1.32}
+ if(layer===11){yaw=-1.38;pitch=.14}
  if(layer===0){yaw=.31;pitch=.9}
  if(stylusView())yaw=-.75;
  if(cardView()){yaw=2.86;pitch=-1.05}
@@ -200,7 +202,7 @@ async function start(){
    const set=items.filter(([key,name])=>show(key)&&!(layer===5&&name==='Board screws')&&!(layer===7&&!/^0[1-4]_/.test(name)));
    // In the full view each board travels with its plate. Isolated layers let
    // the user lift the board away from the risers or the bank out of its tray.
-   const individual={1:{HackRF:68,Upper:68},2:{Pi:85,RTL:85,Power:85,Elbow:85,Side:85},3:{Guard:87},4:{Battery:76}};
+   const individual={1:{HackRF:68,Upper:68},2:{Pi:85,RTL:85,Power:85,Elbow:85,Side:85,Ribbon:85},3:{Guard:87},4:{Battery:76},11:{LCD:55}};
    const travel=91;
    const shift=(key,name)=>{
      const k=group(key);

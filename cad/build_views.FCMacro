@@ -1,16 +1,15 @@
-# Run in FreeCAD with DUALITY_OUTPUT set to a fresh export directory.
+# Run in a separate offscreen FreeCAD process with DUALITY_BATCH=1.
 import os, sys, traceback
 from pathlib import Path
-import FreeCAD as App, FreeCADGui as Gui
-sys.path.insert(0,str(Path(__file__).resolve().parent))
-import models
-folder=Path(os.environ["DUALITY_OUTPUT"])
+import FreeCADGui as Gui
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
 try:
-    models.export_views(folder/"CAD")
-    print("Views complete",flush=True)
+    import build
+    build.portable(Path(os.environ["DUALITY_OUTPUT"]), Path(os.environ["DUALITY_REFS"]))
+    print("V3 export complete", flush=True)
 except Exception:
     traceback.print_exc()
 finally:
-    sys.path.pop(0)
-    if os.environ.get("DUALITY_BATCH")=="1":
+    if os.environ.get("DUALITY_BATCH") == "1":
         Gui.getMainWindow().close()

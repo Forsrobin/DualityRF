@@ -7,7 +7,7 @@ SoapySDR-compatible device (RTL-SDR, HackRF, ADALM-PLUTO, LimeSDR, BladeRF,
 
 ![Boot animation, launcher and offline analysis](docs/preview/interface.png)
 
-[Boot video](docs/preview/boot.mp4) · [All 12 screens](docs/preview/programs.png) · [Modular V2.2 frame](cad/README.md)
+[Boot video](docs/preview/boot.mp4) · [All 12 screens](docs/preview/programs.png) · [V3 enclosure](cad/README.md) · [V2.2 archive](cad/legacy/README.md)
 
 ## Raspberry Pi 5 SD image
 
@@ -163,16 +163,20 @@ ctest --test-dir build/debug --output-on-failure
 
 ## Enclosure
 
-The [V2.2 build guide](cad/README.md) covers a 49.9 mm handheld with
-the HackRF at its base and an 81.5 mm configuration with the optional battery
-cradle attached. See the [display fit](cad/README.md#display-fit),
-[antenna layout](cad/Views/Layout.png) and
-[two-mark stylus grip](cad/README.md#two-mark-spring). Inspect the [populated layers](cad/Views/Guide.jpg)
-or open the [offline 3D viewer](cad/Viewer.html) locally. Check your
-boards and cables with the [1:1 template](cad/Fit-check.pdf) and
-[fit gauge](cad/STL/00_Fit_gauge.stl) before printing the frame. The black
-deck includes [microSD access and V3 clips](cad/README.md#compute-deck-access-and-retention).
-Try the [V3 holder sample](cad/STL/10_V3_clip_test.stl) to check retention first.
+The [V3 build guide](cad/README.md) covers the Waveshare 4.3″ DSI touchscreen.
+Inspect the [layers](cad/Views/Guide.jpg), open the [offline 3D viewer](cad/Viewer.html)
+locally or print the [full-size fit template](cad/Fit-check.pdf). V3 reuses the
+HackRF base and optional battery cradle. The new parts are the
+[black Pi deck](cad/B_DSI_deck.3mf) and [purple display guard](cad/F_DSI_guard.3mf).
+The design still needs a physical fit test and a DSI boot configuration.
+
+The current SD image targets the **3.5″ SPI HAT**. Its [V2.2 build guide](cad/legacy/README.md)
+and [offline viewer](cad/legacy/Viewer.html) are in `cad/legacy/`. The guide covers
+[display fit](cad/legacy/README.md#display-fit), [antenna layout](cad/legacy/Views/Layout.png),
+[stylus grip](cad/legacy/README.md#two-mark-spring) and
+[microSD access and receiver clips](cad/legacy/README.md#compute-deck-access-and-retention).
+Check the [fit gauge](cad/legacy/STL/00_Fit_gauge.stl) and
+[RTL-SDR holder sample](cad/legacy/STL/10_V3_clip_test.stl) before printing V2.2.
 
 ## Contributing
 
@@ -209,5 +213,6 @@ src/pipeline  capture, playback, transmission, repeater and offline analysis
 src/ui        Qt Widgets front end
 tests/        Qt Test regression suite
 image/        Pi 5 image configuration, boot files, services and verification
-cad/          modular FreeCAD assemblies, electronics, viewer and print files
+cad/          V3 FreeCAD assemblies, viewer and print files
+cad/legacy/   V2.2 enclosure, shared parts and CAD helpers
 ```

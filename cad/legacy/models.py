@@ -134,8 +134,6 @@ def verify(items, printables):
 
 
 def meshes(out, items):
-    out.mkdir(exist_ok=True, parents=True)
-    data = []
     # The stylus, folded antenna poses and test pieces are viewer references.
     scene = {
         **items,
@@ -148,17 +146,7 @@ def meshes(out, items):
         ],
         "LightClip": [("Light clip", BLACK, f.clip_gauge(f.light_grip))],
     }
-    for group, rows in scene.items():
-        for i, (name, col, shape) in enumerate(rows):
-            filename = f"{group}{i:02}.stl"
-            mesh = MeshPart.meshFromShape(
-                Shape=shape,
-                LinearDeflection=0.052,
-                AngularDeflection=0.25,
-                Relative=False,
-            )
-            mesh.write(str(out / filename))
-            data.append([group, name, col, filename])
+    data = tessellate(out, scene)
     (out / "scene.json").write_text(
         json.dumps(
             {
@@ -180,10 +168,28 @@ def meshes(out, items):
     )
 
 
-def populate(doc, items, offsets):
+def tessellate(out, scene):
+    """Render references only, separate from the printable STL directory."""
+    out.mkdir(exist_ok=True, parents=True)
+    data = []
+    for group, rows in scene.items():
+        for i, (name, col, shape) in enumerate(rows):
+            filename = f"{group}{i:02}.stl"
+            mesh = MeshPart.meshFromShape(
+                Shape=shape,
+                LinearDeflection=0.052,
+                AngularDeflection=0.25,
+                Relative=False,
+            )
+            mesh.write(str(out / filename))
+            data.append([group, name, col, filename])
+    return data
+
+
+def populate(doc, items, offsets, labels=LABELS):
     for key in offsets:
         group = doc.addObject("App::DocumentObjectGroup", key + "Group")
-        group.Label = LABELS[key]
+        group.Label = labels[key]
         for name, color, shape in items[key]:
             obj = doc.addObject("Part::Feature", key + "Part")
             group.addObject(obj)
