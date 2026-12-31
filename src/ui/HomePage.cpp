@@ -21,7 +21,7 @@ class ProgramKey : public QAbstractButton {
 public:
     ProgramKey(const QString &title, Art::Glyph glyph, int number, QWidget *parent)
         : QAbstractButton(parent), m_serial(QStringLiteral("%1").arg(number, 2, 10, QLatin1Char('0'))),
-          m_mark(Art::icon(glyph, Theme::px(32), Theme::accent)), m_pressed(Art::icon(glyph, Theme::px(32), Theme::base))
+          m_mark(Art::icon(glyph, Theme::px(27), Theme::accent)), m_pressed(Art::icon(glyph, Theme::px(27), Theme::base))
     {
         setText(title);
         setObjectName(QStringLiteral("programKey"));
@@ -59,7 +59,7 @@ public:
         p.drawText(Theme::px(6), Theme::px(14), m_serial);
         const auto lift = m_lift.state() == QAbstractAnimation::Running ? m_lift.currentValue().toReal() : 0.;
         p.translate(0, isDown() ? 2 : qRound(2 * lift));
-        p.drawPixmap((width() - m_mark.width()) / 2, (height() - Theme::px(53)) / 2, isDown() ? m_pressed : m_mark);
+        p.drawPixmap((width() - m_mark.width()) / 2, (height() - Theme::px(47)) / 2, isDown() ? m_pressed : m_mark);
         p.setFont(Theme::display(Theme::px(14)));
         p.setPen(isDown() ? Theme::base : Theme::paper);
         p.drawText(QRect(0, height() / 2 + Theme::px(8), width(), Theme::px(21)), Qt::AlignCenter, text());

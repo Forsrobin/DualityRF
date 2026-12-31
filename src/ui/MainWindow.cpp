@@ -40,7 +40,6 @@
 #include <QWidget>
 
 #include <algorithm>
-#include <chrono>
 #include <limits>
 
 namespace duality {
@@ -200,7 +199,11 @@ void MainWindow::setupNavigation() {
     if (m_repeaterActive && m_stack->currentWidget() != m_repeaterScreen)
       stopRepeater();
     // Same for the Identifier: stop scanning if it leaves the screen.
-    if (m_identifierScanning && m_stack->currentWidget() != m_identifierScreen)
+    if (m_stack->currentWidget() == m_identifierScreen)
+      statusBar()->showMessage(m_devicesProgram->selectedRx()
+          ? tr("Ready to scan  ·  RX gain %1 dB").arg(m_identifierProgram->streamParams().gainDb)
+          : tr("Select an RX device to scan"));
+    else if (m_identifierScan.state() != IdentifierScan::State::Idle)
       stopIdentifier();
   });
 
@@ -562,13 +565,10 @@ void MainWindow::wireStandalonePrograms() {
   connect(m_identifierProgram, &IdentifierProgram::stopRequested, this,
           &MainWindow::stopIdentifier);
   connect(m_identifierProgram, &IdentifierProgram::resetRequested, this, [this] {
-    if (!m_identifierScanning)
+    if (m_identifierScan.state() != IdentifierScan::State::Locked)
       return;
-    m_identifierPeakDetector.reset();
-    m_identifierFound = false;
-    m_identifierPhase = IdentifyPhase::WaitSignal;
-    m_identifierMaxHold.clear();
-    m_identifierProgram->setRunning(true); // back to the searching view
+    m_identifierScan.reset();
+    m_identifierProgram->setScan(m_identifierScan);
     statusBar()->showMessage(tr("Identifier rescanning…"));
   });
   // detectionRowReady is the pre-averaging envelope, so a signal is caught on
@@ -576,7 +576,11 @@ void MainWindow::wireStandalonePrograms() {
   connect(&m_identifierProcessor, &SpectrumProcessor::detectionRowReady, this,
           &MainWindow::onIdentifierSpectrum);
   connect(&m_identifierMonitor, &CapturePipeline::errorOccurred, this,
-          [this](const QString &msg) { statusBar()->showMessage(msg); });
+          [this](const QString &msg) {
+            if (m_identifierScan.state() != IdentifierScan::State::Idle)
+              stopIdentifier();
+            statusBar()->showMessage(msg);
+          });
 }
 
 MainWindow::~MainWindow() {
@@ -1165,110 +1169,50 @@ void MainWindow::startIdentifier() {
   const auto rxInfo = m_devicesProgram->selectedRx();
   if (!rxInfo) {
     statusBar()->showMessage(tr("Select a receiver first"));
-    m_identifierProgram->setRunning(false);
     return;
   }
   auto rxDevice = m_deviceManager.open(*rxInfo);
   if (!rxDevice) {
     statusBar()->showMessage(tr("Cannot open %1").arg(rxInfo->displayName()));
-    m_identifierProgram->setRunning(false);
     return;
   }
 
-  m_identifierParams = m_identifierProgram->streamParams();
   CapturePipeline::Plan plan;
-  plan.params = m_identifierParams; // monitor only (no output path)
+  plan.params = m_identifierProgram->streamParams();
   plan.corrections = m_devicesProgram->rxCorrections();
-  if (!m_identifierMonitor.start(std::move(rxDevice), plan)) {
-    m_identifierProgram->setRunning(false);
+  if (!m_identifierMonitor.start(std::move(rxDevice), plan))
     return;
-  }
 
-  m_identifierThresholdDb = m_identifierProgram->thresholdDb();
-  m_identifierPeakDetector.setAxis(m_identifierParams.frequencyHz,
-                                   m_identifierParams.sampleRateHz);
-  m_identifierPeakDetector.setThresholdDb(m_identifierThresholdDb);
-  m_identifierPeakDetector.reset();
-  m_identifierScanning = true;
-  m_identifierFound = false;
-  m_identifierPhase = IdentifyPhase::WaitSignal;
-  m_identifierMaxHold.clear();
-  m_identifierProgram->setRunning(true);
-  statusBar()->showMessage(tr("Identifier scanning %1 MHz…")
-                               .arg(m_identifierParams.frequencyHz / 1e6, 0, 'f',
-                                    3));
+  m_identifierScan.start(plan.params, m_identifierProgram->thresholdDb());
+  m_identifierProgram->setScan(m_identifierScan);
+  statusBar()->showMessage(tr("Scanning %1 MHz  ·  %2 MS/s")
+                               .arg(plan.params.frequencyHz / 1e6, 0, 'f', 3)
+                               .arg(plan.params.sampleRateHz / 1e6));
 }
 
 void MainWindow::stopIdentifier() {
   m_identifierMonitor.stop();
-  m_identifierPeakDetector.reset();
-  m_identifierScanning = false;
-  m_identifierFound = false;
-  m_identifierPhase = IdentifyPhase::WaitSignal;
-  m_identifierMaxHold.clear();
-  m_identifierProgram->setRunning(false);
+  m_identifierScan.stop();
+  m_identifierProgram->setScan(m_identifierScan);
   statusBar()->showMessage(tr("Identifier stopped"));
 }
 
 void MainWindow::onIdentifierSpectrum(const QVector<float> &row) {
-  // Only look while scanning and before a detection has latched; the monitor
-  // keeps running through the "found" screen so RESET can re-arm instantly.
-  if (!m_identifierScanning || m_identifierFound)
+  using State = IdentifierScan::State;
+  const auto previous = m_identifierScan.state();
+  if (previous == State::Idle || previous == State::Locked)
     return;
 
-  // Is anything above the level anywhere in the band this frame? (halfWidth<=0
-  // scans the whole span.) This drives onset/quiet, not the final centre.
-  const bool present = m_identifierPeakDetector.signalPresent(
-      row, m_identifierParams.frequencyHz, 0.0, m_identifierThresholdDb);
-  const auto now = std::chrono::steady_clock::now();
-
-  if (present) {
-    if (m_identifierPhase == IdentifyPhase::WaitSignal) {
-      // Onset: start a new burst envelope from this frame.
-      m_identifierPhase = IdentifyPhase::Collecting;
-      m_identifierMaxHold = row;
-      m_identifierBurstStart = now;
-      statusBar()->showMessage(tr("Identifier: capturing transmission…"));
-    } else {
-      // Max-hold: keep the strongest energy seen at each bin across the whole
-      // transmission, so a weak initial bounce fades under the real burst and
-      // the dominant carrier stands out when we analyse.
-      const int n = std::min(m_identifierMaxHold.size(), row.size());
-      for (int i = 0; i < n; ++i)
-        m_identifierMaxHold[i] = std::max(m_identifierMaxHold[i], row[i]);
-    }
-    m_identifierLastSignal = now;
-    // A very long transmission (e.g. a continuous carrier) still resolves once
-    // it has been held for the ceiling.
-    if (now - m_identifierBurstStart >= kIdentifyMaxBurst)
-      finishIdentifierBurst();
+  m_identifierScan.observe(row);
+  m_identifierProgram->setScan(m_identifierScan);
+  if (m_identifierScan.state() == previous)
     return;
-  }
+  if (m_identifierScan.state() == State::Collecting)
+    statusBar()->showMessage(tr("Measuring signal…"));
+  if (m_identifierScan.state() != State::Locked)
+    return;
 
-  // Quiet frame: once the channel has stayed quiet past the hang time, the
-  // transmission (and its inter-packet gaps) is over — analyse what we caught.
-  if (m_identifierPhase == IdentifyPhase::Collecting &&
-      now - m_identifierLastSignal >= kIdentifyQuiet)
-    finishIdentifierBurst();
-}
-
-void MainWindow::finishIdentifierBurst() {
-  m_identifierPhase = IdentifyPhase::WaitSignal;
-
-  // Find the strongest, cleanest peak over the whole captured envelope. Running
-  // the detector on the max-hold (not a single frame) means the reported centre
-  // is the transmission's dominant carrier, immune to the momentary bounce.
-  m_identifierPeakDetector.reset();
-  const QVector<DetectedPeak> peaks =
-      m_identifierPeakDetector.update(m_identifierMaxHold);
-  m_identifierMaxHold.clear();
-  m_identifierPeakDetector.reset();
-  if (peaks.isEmpty())
-    return; // nothing held above the level; keep scanning
-
-  const DetectedPeak &p = peaks.front();
-  m_identifierFound = true;
-  m_identifierProgram->showDetection(p.frequencyHz, p.powerDb);
+  const DetectedPeak &p = *m_identifierScan.peak();
   const QString entry = tr("Identified %1 MHz (%2 dB)")
                             .arg(p.frequencyHz / 1e6, 0, 'f', 4)
                             .arg(p.powerDb, 0, 'f', 1);

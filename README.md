@@ -47,6 +47,9 @@ See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot 
   Keys survive restarts and are stored separately from sessions.
 - Live FFT spectrum (zoom, pan, peak hold) and scrolling waterfall,
   processed off the UI thread.
+- [Identifier](docs/UI.md#identifier) plots live FFT power around a circular
+  dial, tracks the strongest peak and locks onto the centre of a burst.
+  [Watch a simulated scan](docs/preview/identifier.mp4).
 - Optional concurrent transmission during capture: white/Gaussian noise,
   CW, offset sine or a user-supplied IQ waveform.
 - Structured sessions (`Sessions/Session_YYYY-MM-DD_HH-MM-SS/`) with

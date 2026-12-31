@@ -32,6 +32,8 @@ add_library(duality_ui STATIC
     components/NumpadOverlay.cpp
 
     # Visualization widgets
+    widgets/IdentifierScope.h
+    widgets/IdentifierScope.cpp
     widgets/SpectrumWidget.h
     widgets/SpectrumWidget.cpp
     widgets/WaterfallWidget.h
