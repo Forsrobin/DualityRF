@@ -1,4 +1,8 @@
 add_library(duality_pipeline STATIC
+    AutoCaptureTrigger.h
+    AutoCaptureTrigger.cpp
+    RemoteController.h
+    RemoteController.cpp
     CapturePipeline.h
     CapturePipeline.cpp
     RecordingAnalyzer.h

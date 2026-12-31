@@ -193,8 +193,12 @@ bool NumpadOverlay::eventFilter(QObject *obj, QEvent *event)
                 break;
             }
         }
-        if (isVisible())
+        if (isVisible()) {
             detach();
+            // A tap to dismiss a draft must not also send a remote signal.
+            if (w->property("dismissKeypadFirst").toBool())
+                return true;
+        }
         break;
     }
     case QEvent::KeyPress: {

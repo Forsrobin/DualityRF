@@ -11,14 +11,13 @@ class QPushButton;
 
 namespace duality {
 
-// Simplified recording controls for the standalone CAPTURE program: no monitor,
-// no concurrent TX and no replay. A single MANUAL/AUTO mode selector reveals the
-// auto-only detection settings, and one RECORD button toggles to a red STOP
-// while a capture runs.
+// Shared receiver and trigger settings. Capture provides a mode selector and
+// RECORD/STOP button. Remote locks the form to auto and owns its action button.
 class CaptureControlPanel : public QWidget, public ICaptureControls {
     Q_OBJECT
 public:
-    explicit CaptureControlPanel(QWidget *parent = nullptr);
+    enum class Purpose { Capture, Remote };
+    explicit CaptureControlPanel(QWidget *parent = nullptr, Purpose purpose = Purpose::Capture);
 
     StreamParams streamParams() const override;
     QString trigger() const override;

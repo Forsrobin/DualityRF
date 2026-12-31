@@ -61,6 +61,8 @@ add_library(duality_ui STATIC
     programs/FobProgram.cpp
     programs/CaptureProgram.h
     programs/CaptureProgram.cpp
+    programs/RemoteProgram.h
+    programs/RemoteProgram.cpp
     programs/SessionsProgram.h
     programs/SessionsProgram.cpp
     programs/LookingProgram.h

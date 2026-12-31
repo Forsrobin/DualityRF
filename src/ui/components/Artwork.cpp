@@ -36,6 +36,14 @@ QPixmap icon(Glyph glyph, int size, const QColor &color)
         for (int x : {12, 16, 20})
             p.drawLine(x, 22, x, 24);
         break;
+    case Glyph::Remote:
+        p.drawRoundedRect(9, 9, 14, 21, 3, 3);
+        for (int x : {13, 19})
+            for (int y : {15, 20, 25})
+                disk(x, y, 1.5);
+        waves(16, 13, 11, 45, 90);
+        waves(16, 13, 7, 45, 90);
+        break;
     case Glyph::Fob:
         p.save();
         p.translate(13, 19);

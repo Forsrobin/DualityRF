@@ -1,4 +1,6 @@
 add_library(duality_storage STATIC
+    RemoteStore.h
+    RemoteStore.cpp
     RecordingMetadata.h
     RecordingMetadata.cpp
     IqFileWriter.h

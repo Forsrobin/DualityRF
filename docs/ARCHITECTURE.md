@@ -185,9 +185,9 @@ until stop). Optional concurrent transmission runs an independent
 
 ### Auto-capture & replay
 
-On top of a running monitor, `MainWindow` drives an **auto-capture** state
-machine (`WaitSignal → Recording → Finalizing`) that carves each in-band
-transmission into its own trimmed file:
+`AutoCaptureTrigger` tracks each burst through `Listening → Recording →
+Finalizing`. `MainWindow` drives it for Capture and FOB. `RemoteController`
+uses a separate instance to learn one key at a time.
 
 - `SpectrumProcessor` emits a pre-averaging `detectionRowReady` row; a
   `PeakDetector` presence test (with on/off hysteresis) decides when a signal
@@ -199,7 +199,11 @@ transmission into its own trimmed file:
 - `endSegment()` finishes the last block and removes the quiet tail beyond
   100 ms of post-roll. Segments under 150 ms are discarded. Successful
   commits publish the IQ file before `segmentFinished` reaches the UI.
-  The UI appends session metadata, queues offline analysis and re-arms.
+  Capture and FOB append session metadata, queue offline analysis and re-arm.
+- **Remote** saves the first successful segment with `RemoteStore` and stops
+  receiving. It re-arms on a discarded short burst. Each operation has its own
+  pipeline so late events from a cancelled capture cannot update a different
+  key. Playback uses the stored frequency and rate, with repeat disabled.
 - **Replay mode** chains this with playback: after two captured segments it
   drops the concurrent-TX noise, returns to a plain monitor, and replays the
   first captured signal through the transmitter.

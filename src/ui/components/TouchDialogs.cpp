@@ -46,9 +46,9 @@ public:
 };
 } // namespace
 
-void editMorseMessage(QLineEdit *field)
+bool editText(QLineEdit *field, const QString &title)
 {
-    Sheet sheet(field, QObject::tr("MORSE MESSAGE"), QObject::tr("OK"));
+    Sheet sheet(field, title, QObject::tr("OK"));
     Theme::setRole(sheet.acceptButton, "primary");
     auto *edit = new QLineEdit(field->text(), &sheet);
     edit->setMaxLength(field->maxLength());
@@ -79,8 +79,10 @@ void editMorseMessage(QLineEdit *field)
     QObject::connect(del, &QPushButton::clicked, edit, &QLineEdit::backspace);
     edit->setFocus();
     edit->selectAll();
-    if (sheet.exec() == QDialog::Accepted)
-        field->setText(edit->text());
+    if (sheet.exec() != QDialog::Accepted)
+        return false;
+    field->setText(edit->text());
+    return true;
 }
 
 bool editRxCorrections(QWidget *parent, RxCorrections &settings)
@@ -117,9 +119,10 @@ bool editRxCorrections(QWidget *parent, RxCorrections &settings)
     return true;
 }
 
-bool confirmDelete(QWidget *parent, const QString &title, const QString &message)
+static bool confirm(QWidget *parent, const QString &title, const QString &message,
+                    const QString &action)
 {
-    Sheet sheet(parent, title, QObject::tr("DELETE"));
+    Sheet sheet(parent, title, action);
     Theme::setRole(sheet.acceptButton, "danger");
     auto *text = new QLabel(message, &sheet);
     text->setTextFormat(Qt::PlainText);
@@ -127,6 +130,16 @@ bool confirmDelete(QWidget *parent, const QString &title, const QString &message
     text->setMinimumHeight(72);
     sheet.content->addWidget(text);
     return sheet.exec() == QDialog::Accepted;
+}
+
+bool confirmDelete(QWidget *parent, const QString &title, const QString &message)
+{
+    return confirm(parent, title, message, QObject::tr("DELETE"));
+}
+
+bool confirmReplace(QWidget *parent, const QString &message)
+{
+    return confirm(parent, QObject::tr("REPLACE SIGNAL"), message, QObject::tr("REPLACE"));
 }
 
 QString chooseIqFile(QWidget *parent, const QString &currentPath)
