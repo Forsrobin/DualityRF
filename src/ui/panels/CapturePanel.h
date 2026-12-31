@@ -7,13 +7,11 @@
 
 class QCheckBox;
 class QDoubleSpinBox;
-class QLabel;
-class QPushButton;
 
 namespace duality {
 
-// One recording stage: tuning parameters, duration and trigger mode, with
-// MONITOR (no file) / RECORD / STOP controls.
+// Tuning form for FOB. The program mounts the transmitter-only options
+// alongside the transmit panel while keeping a single ICaptureControls.
 class CapturePanel : public QWidget, public ICaptureControls {
     Q_OBJECT
 public:
@@ -38,15 +36,13 @@ public:
     bool disableTxAfterCapture() const override;
 
     void setRunning(bool running) override;
-    // Reflects the CONCURRENT TX enable state (owned by the transmit panel) in
-    // a small indicator here, so it is visible without switching tabs.
-    void setConcurrentTxEnabled(bool enabled);
+    QWidget *transmitOptions() const { return m_transmitOptions; }
+    void setTransmitterAvailable(bool available);
 
 signals:
-    void monitorRequested();
-    void recordRequested();
-    void stopRequested();
-    // Frequency, sample rate or bandwidth edited (drives the capture-range
+    void runningChanged(bool running);
+    void txOptionsChanged();
+    // Frequency, sample rate, gain or bandwidth edited (drives the capture-range
     // overlay on the spectrum).
     void paramsChanged();
     void peakThresholdChanged(double thresholdDb);
@@ -58,12 +54,9 @@ private:
     QDoubleSpinBox *m_peakThreshold;
     QDoubleSpinBox *m_captureRange;
     QDoubleSpinBox *m_hangTime;
+    QWidget *m_transmitOptions;
     QCheckBox *m_replayMode;
     QCheckBox *m_disableTxAfterCapture;
-    QLabel *m_txIndicator;
-    QPushButton *m_monitorButton;
-    QPushButton *m_recordButton;
-    QPushButton *m_stopButton;
 };
 
 } // namespace duality

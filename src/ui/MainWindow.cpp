@@ -26,6 +26,7 @@
 #include "ui/programs/RepeaterProgram.h"
 #include "ui/programs/RemoteProgram.h"
 #include "ui/programs/SessionsProgram.h"
+#include "ui/widgets/ReceiveDisplay.h"
 #include "ui/widgets/SpectrumWidget.h"
 #include "ui/widgets/WaterfallWidget.h"
 
@@ -227,6 +228,8 @@ void MainWindow::wireCapture() {
               view->setTrace(row);
             for (WaterfallWidget *view : m_waterfallViews)
               view->addRow(row);
+            if (m_activeCapture == m_capturePanel)
+              m_fobProgram->receiveDisplay()->setSpectrum(row);
             if (!m_monitorLive || !m_peakMarkersEnabled)
               return;
             QVector<DetectedPeak> appeared;
@@ -260,19 +263,19 @@ void MainWindow::wireCapture() {
   // Capture stage. Each arming button first claims the pipeline for its own
   // program's controls; the guard blocks starting a second capture while one
   // from either program is already live.
-  connect(m_capturePanel, &CapturePanel::monitorRequested, this, [this] {
+  connect(m_fobProgram, &FobProgram::monitorRequested, this, [this] {
     if (m_capture.running())
       return;
     setActiveCapture(m_capturePanel, true);
     startCapture(false);
   });
-  connect(m_capturePanel, &CapturePanel::recordRequested, this, [this] {
+  connect(m_fobProgram, &FobProgram::recordRequested, this, [this] {
     if (m_capture.running())
       return;
     setActiveCapture(m_capturePanel, true);
     startCapture(true);
   });
-  connect(m_capturePanel, &CapturePanel::stopRequested, this,
+  connect(m_fobProgram, &FobProgram::stopRequested, this,
           &MainWindow::stopCapture);
 
   // CAPTURE program: same pipeline, simplified controls (no monitor, no
@@ -292,6 +295,10 @@ void MainWindow::wireCapture() {
           [this](double db) {
             m_peakDetector.setThresholdDb(static_cast<float>(db));
           });
+  connect(m_capturePanel, &CapturePanel::txOptionsChanged, this, [this] {
+    if (!m_capturePanel->replayMode())
+      cancelPendingPlayback();
+  });
   connect(m_capturePanel, &CapturePanel::paramsChanged, this,
           &MainWindow::updateCaptureRangeOverlay);
   connect(m_capturePanel, &CapturePanel::peakThresholdChanged, this,
@@ -432,10 +439,6 @@ void MainWindow::wireStandalonePrograms() {
           [this](const QString &msg) { statusBar()->showMessage(msg); });
   connect(m_transmitPanel, &TransmitPanel::enabledChanged, this,
           &MainWindow::onTransmitToggled);
-  // Mirror the concurrent-TX enable state on the capture tab's indicator.
-  connect(m_transmitPanel, &TransmitPanel::enabledChanged, m_capturePanel,
-          &CapturePanel::setConcurrentTxEnabled);
-  m_capturePanel->setConcurrentTxEnabled(m_transmitPanel->transmitEnabled());
   // Live waveform change: swap the running transmission's waveform in place.
   connect(m_transmitPanel, &TransmitPanel::waveformChanged, this, [this] {
     if (m_transmit.running())
@@ -622,6 +625,9 @@ void MainWindow::refreshDeviceBadges() {
   const auto tx = m_devicesProgram->selectedTx();
   const QString rxName = rx ? rx->displayName() : QString();
   const QString txName = tx ? tx->displayName() : QString();
+  if (!tx)
+    cancelPendingPlayback();
+  m_fobProgram->setDevicesAvailable(rx.has_value(), tx.has_value());
   m_home->setRxName(rxName);
   m_home->setTxName(txName);
   for (ProgramScreen *screen : m_programScreens) {
@@ -761,6 +767,8 @@ void MainWindow::onAutoSegmentSaved(const RecordingMetadata &meta) {
     session->addRecording(meta);
     m_analyzer.cacheRecording(*session, meta);
     refreshBrowsers();
+    if (m_activeCapture == m_capturePanel)
+      m_fobProgram->receiveDisplay()->showSaved(meta.durationSec);
   }
   const QString when =
       meta.startedUtc.toLocalTime().toString(QStringLiteral("HH:mm:ss"));
@@ -814,7 +822,11 @@ void MainWindow::enterReplayMonitor() {
   const RecordingMetadata meta = m_replayFirstMeta;
   const QString path = m_replayFirstPath;
   const QString sessionDir = m_session ? m_session->dir() : QString();
-  QTimer::singleShot(kReplayTxSettleMs, this, [this, meta, path, sessionDir] {
+  const auto cancellation = m_playbackCancellation;
+  QTimer::singleShot(kReplayTxSettleMs, this, [this, meta, path, sessionDir, cancellation] {
+    if (cancellation != m_playbackCancellation || !m_capture.running() ||
+        !m_capturePanel->replayMode())
+      return;
     m_playbackPanel->select(sessionDir, meta.file);
     // Replay mode transmits the auto capture at a fixed TX gain.
     StreamParams params = m_playbackPanel->streamParams();
@@ -1071,11 +1083,16 @@ void MainWindow::onIdentifierSpectrum(const QVector<float> &row) {
   statusBar()->showMessage(entry);
 }
 
+void MainWindow::cancelPendingPlayback() {
+  ++m_playbackCancellation;
+  m_replayActive = false;
+}
+
 void MainWindow::stopCapture() {
   // Clear the auto flag first so a segment finalized during stop is kept
   // but does not re-arm the state machine.
   m_autoActive = false;
-  m_replayActive = false;
+  cancelPendingPlayback();
   m_capture.stop();
   m_transmit.stop();
   m_monitorLive = false;
@@ -1114,6 +1131,7 @@ void MainWindow::updateCaptureRangeOverlay() {
 
 void MainWindow::onCaptureFinished(const RecordingMetadata &meta,
                                    bool wasRecording) {
+  cancelPendingPlayback();
   m_transmit.stop();
   m_monitorLive = false;
   if (m_activeCapture)
@@ -1157,6 +1175,7 @@ void MainWindow::startPlayback(const QString &absPath,
 }
 
 void MainWindow::closeEvent(QCloseEvent *event) {
+  cancelPendingPlayback();
   // Fixed-size popout: no geometry/state to persist.
   m_remote.stop();
   m_capture.stop();

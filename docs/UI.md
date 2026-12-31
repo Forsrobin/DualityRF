@@ -45,6 +45,28 @@ Each `ProgramScreen` has a 46 px header (40 px on SPI) with Back, a title, optio
 | Debug | Asynchronous A/B measurements and spectra, offline waterfall for recording A |
 | About | Application version and project information |
 
+## FOB
+
+[Watch the 10-second preview](preview/fob.mp4) or [open the Live screen](preview/dsi-fob.png).
+Both use simulated receiver data and file events.
+
+**Live** shows the frequency, sample rate and gain. Tap **RX** in the header to
+choose a receiver. **Monitor** displays the spectrum without saving files.
+**Record** listens for signals to save automatically. **Stop** stays above the
+plot on every tab while the receiver runs.
+
+During receive-only operation, the arcs indicate that the receiver is running.
+The meter follows the strongest bin across the displayed FFT data. A pulse,
+checkmark and duration confirm that a recording finished saving.
+
+**Tuning** groups the receiver and auto-capture settings. **Sessions** opens
+the recording list. **TX** stays locked without a selected transmitter.
+Clearing that selection also clears the transmit and replay toggles.
+
+The read-only strip above the plot shows **REPLAY OFF** or **REPLAY ON**.
+The [coral warning](preview/fob-warning.png) appears when the settings allow
+transmission. It can appear while the radio is idle.
+
 ## Identifier
 
 [Watch a scan from standby to lock](preview/identifier.mp4). The video uses
