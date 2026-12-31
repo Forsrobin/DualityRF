@@ -2,10 +2,12 @@
 
 #include "dsp/PeakDetector.h"
 #include "dsp/SpectrumProcessor.h"
+#include "pipeline/AutoCaptureTrigger.h"
 #include "pipeline/CapturePipeline.h"
 #include "pipeline/PlaybackPipeline.h"
 #include "pipeline/RecordingAnalyzer.h"
 #include "pipeline/RepeaterPipeline.h"
+#include "pipeline/RemoteController.h"
 #include "pipeline/TransmitPipeline.h"
 #include "sdr/DeviceManager.h"
 #include "storage/SessionStore.h"
@@ -44,6 +46,7 @@ class JamProgram;
 class BeaconProgram;
 class SentryProgram;
 class RepeaterProgram;
+class RemoteProgram;
 class IdentifierProgram;
 class WaterfallWidget;
 
@@ -72,6 +75,8 @@ private:
     void setupNavigation();
     void wireCapture();
     void wireSessions();
+    void wireRemote();
+    std::shared_ptr<ISDRDevice> remoteDevice(bool receive);
     void wireStandalonePrograms();
 
     // Registers a program: adds a tile to the home grid and pushes `content`
@@ -147,8 +152,6 @@ private:
 
     // Auto-capture: continuously records each in-band transmission to its own
     // trimmed file.
-    enum class AutoPhase { WaitSignal, Recording, Finalizing };
-    void startAutoCapture();
     void driveAutoCapture(const QVector<float> &row);
     void onAutoSegmentSaved(const RecordingMetadata &meta);
     // Re-arm for the next transmission after a segment was saved or dropped.
@@ -174,22 +177,7 @@ private:
     StreamParams m_activeCaptureParams; // channel of the running capture
     bool m_monitorLive = false;
     bool m_autoActive = false;
-    AutoPhase m_autoPhase = AutoPhase::WaitSignal;
-    double m_autoBandCenterHz = 0.0;
-    double m_autoBandHalfHz = 0.0;
-    double m_autoSampleRateHz = 0.0;
-    // Separate on/off levels give the presence test hysteresis so an envelope
-    // that hovers near the threshold does not chatter the state machine.
-    float m_autoOnThresholdDb = 0.0f;
-    float m_autoOffThresholdDb = 0.0f;
-    // Time the segment stays open after the signal drops (bridges modulation
-    // gaps). Set from the panel when auto-capture starts.
-    std::chrono::milliseconds m_autoHangTime{};
-    std::chrono::steady_clock::time_point m_autoLastSignal;
-    static constexpr float kAutoHysteresisDb = 6.0f;
-    static constexpr auto kAutoPreRoll = std::chrono::milliseconds(100);
-    static constexpr auto kAutoPostPad = std::chrono::milliseconds(100);
-    static constexpr auto kAutoMinSegment = std::chrono::milliseconds(150);
+    AutoCaptureTrigger m_autoTrigger;
 
     // Replay-mode session state (armed by the panel's "Replay mode" checkbox).
     bool m_replayActive = false;
@@ -205,12 +193,15 @@ private:
     CapturePipeline m_sentryMonitor; // RX monitor driving the Sentry detection
     CapturePipeline m_identifierMonitor; // RX monitor driving the Identifier
     RepeaterPipeline m_repeaterPipeline; // store-and-forward relay
+    RemoteController m_remote;
     PlaybackPipeline m_playback;
     TransmitPipeline m_transmit;
 
     // Views
     QStackedWidget *m_stack;
     HomePage *m_home;
+    RemoteProgram *m_remoteProgram;
+    ProgramScreen *m_remoteScreen;
     FobProgram *m_fobProgram;
     // Live spectrum/waterfall views to broadcast each frame to — the FOB and
     // CAPTURE programs each own one pair (owned there, aliased here).

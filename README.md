@@ -3,18 +3,18 @@
 A local desktop SDR laboratory built with Qt 6, C++20, SoapySDR and FFTW.
 Record, visualize, analyze and replay IQ sample streams from any
 SoapySDR-compatible device (RTL-SDR, HackRF, ADALM-PLUTO, LimeSDR, BladeRF,
-…). Fully offline: all data lives in local session directories.
+…). Sessions and remote keys are stored locally for offline use.
 
 ![Boot animation, launcher and offline analysis](docs/preview/interface.png)
 
-[Boot video](docs/preview/boot.mp4) · [All 12 screens](docs/preview/programs.png) · [V3 enclosure](cad/README.md) · [V2.2 archive](cad/legacy/README.md)
+[Boot video](docs/preview/boot.mp4) · [Touchscreen programs](docs/UI.md) · [Remote](docs/UI.md#remote) · [V3 enclosure](cad/README.md) · [V2.2 archive](cad/legacy/README.md)
 
 ## Raspberry Pi 5 SD image
 
 Open [GitHub Releases](https://github.com/Forsrobin/DualityRF/releases) and download
 `dualityrf-<version>-pi5-arm64.img.xz` from the release assets. Select **Use custom**
 in Raspberry Pi Imager and choose the compressed file.
-**Flashing erases the card. Back up your sessions first.**
+**Flashing erases the card. Back up your sessions and remote keys first.**
 New images default to **480 × 800 portrait** on a Waveshare 4.3″ DSI LCD
 connected to CAM/DISP 0. See the [touchscreen previews](docs/UI.md) and
 [display instructions](docs/PI_IMAGE.md#display-and-touch) for the 3.5″ SPI option.
@@ -42,6 +42,9 @@ See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot 
   gains and trigger mode; monitor mode for tuning before committing a
   recording, which then runs until stopped. Auto-capture carves each in-band
   transmission into its own trimmed file.
+- [Remote](docs/UI.md#remote) gives you eight named keys for your own fixed-code
+  devices. Auto-capture a signal into an empty key and tap it to send once.
+  Keys survive restarts and are stored separately from sessions.
 - Live FFT spectrum (zoom, pan, peak hold) and scrolling waterfall,
   processed off the UI thread.
 - Optional concurrent transmission during capture: white/Gaussian noise,

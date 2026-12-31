@@ -28,23 +28,47 @@ echo "$DUALITYRF_PREVIEW_DIR"
 
 `MainWindow` owns the root `QStackedWidget`. `SplashPage` reveals the radio tower, expanding waves, stencilled wordmark and progress segments over 1.9 seconds. This is a timed animation. Device discovery runs independently and can finish later. The splash is released after the switch to `HomePage`.
 
-The launcher has two device selectors, a three-column grid of twelve program keys and a footer with local time, version and Exit. Each program sits inside a `ProgramScreen` with a 60 px header (40 px on SPI), back key, title, optional help and device selectors. The status bar appears on program pages. Opening DEVICES through a selector or SESSIONS through a session row preserves the calling page for Back.
+Swipe vertically on the three-column launcher to reach all 13 programs. The device selectors and footer stay in place as you scroll. Each program sits inside a `ProgramScreen` with a 60 px header (40 px on SPI), back key, title, optional help and device selectors. The status bar appears on program pages. Opening DEVICES through a selector or SESSIONS through a session row preserves the calling page for Back.
 
 | Screen | Main components |
 | --- | --- |
 | Devices | Shared RX and TX selection, rescan, receiver corrections, saved preferences |
 | FOB, Capture, Looking | `ProgramLayout::receiver`, control tabs, `VizPanel`, FFT and waterfall. FOB and Capture share `SessionList`. |
+| Remote | Eight named keys, a touch keyboard, auto-capture with live spectrum and one-shot playback |
 | Sessions | `SessionList`, [recording waveform previews](preview/recordings.png), recording details and `PlaybackPanel` |
 | Jam, Morse, Sentry, Repeater | `ProgramLayout::dualPlot`, scrollable controls and a visible action button above the plots |
 | Identifier | Search and detection states with animated indicators |
 | Debug | Asynchronous A/B measurements and spectra, offline waterfall for recording A |
 | About | Application version and project information |
 
+## Remote
+
+| Saved keys | Learning a key |
+| --- | --- |
+| [![Eight remote keys with three examples](preview/remote.png)](preview/remote.png) | [![Name and auto-capture controls](preview/remote-setup.png)](preview/remote-setup.png) |
+
+These previews use simulated recordings. Keys start empty on first launch.
+
+1. Select the receiver with **RX**, open **Remote** and tap an empty key. Tap
+   **Name** to label it. Set the frequency and adjust the detection settings.
+2. Tap **Auto Capture**, then press your original remote once. The live spectrum
+   shows the selected band. After the first complete burst the key appears in
+   the grid. **Cancel** or **Back** stops learning.
+3. Select a transmitter with **TX**, check the gain and tap a saved key to send
+   once at its stored frequency and sample rate. **Stop** or **Back** interrupts
+   playback. Leaving Remote also stops the radio.
+4. Choose **Edit Keys** before tapping a saved key to rename, replace or delete
+   it. A replacement takes effect only after a successful recording.
+
+Use this with your own fixed-code devices on frequencies you can transmit on.
+A recorded signal cannot generate fresh rolling codes. Back up the
+[Remote directory](STORAGE.md#remote-keys) before reflashing your card.
+
 ## Auto-capture timing
 
-FOB and Capture in Auto mode share the same recorder. **Hang time** is the
-quiet interval that ends a burst. Both panels default to 250 ms and remember
-individual edits. Set a longer time if gaps within a transmission cause
+FOB and Capture in Auto mode share their recorder with Remote. **Hang time** is
+the quiet interval that ends a burst. Each program defaults to 250 ms and
+remembers its own settings. Set a longer time if gaps within a transmission cause
 multiple files. Each fresh in-band detection above the release threshold
 restarts this interval. Measure save latency from the end of the signal.
 The recorder filters and stages the file while the signal is present.

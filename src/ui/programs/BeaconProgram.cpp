@@ -95,7 +95,7 @@ BeaconProgram::BeaconProgram(QWidget *parent)
   auto *edit = new QPushButton(tr("EDIT"), m_controls);
   edit->setAccessibleName(tr("Edit Morse message"));
   connect(edit, &QPushButton::clicked, this,
-          [this] { TouchDialogs::editMorseMessage(m_message); });
+          [this] { TouchDialogs::editText(m_message, tr("MORSE MESSAGE")); });
   messageRow->addWidget(m_message, 1);
   messageRow->addWidget(edit);
   form->addRow(tr("Message"), messageRow);

@@ -3,11 +3,13 @@
 #include "core/Version.h"
 #include "ui/Theme.h"
 #include "ui/components/DeviceBadge.h"
+#include "ui/panels/ProgramLayout.h"
 
 #include <QGridLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QTime>
 #include <QTimer>
 #include <QVariantAnimation>
@@ -98,7 +100,11 @@ HomePage::HomePage(QWidget *parent)
     const int margin = Theme::px(7);
     m_grid->setContentsMargins(margin, margin, margin, margin);
     m_grid->setSpacing(Theme::px(5));
-    root->addLayout(m_grid, 1);
+    auto *keys = new QWidget;
+    keys->setLayout(m_grid);
+    auto *scroll = ProgramLayout::scroll(keys);
+    scroll->setObjectName("launcherScroll");
+    root->addWidget(scroll, 1);
 
     auto *footer = new QHBoxLayout;
     footer->setContentsMargins(10, 0, 7, 6);
@@ -130,6 +136,8 @@ QAbstractButton *HomePage::addProgram(const QString &name, Art::Glyph glyph)
 {
     const int index = m_grid->count();
     auto *tile = new ProgramKey(name, glyph, index + 1, this);
+    // Keep key size independent of the number of registered programs.
+    tile->setFixedHeight(Theme::kSpi ? 68 : 124);
     m_grid->addWidget(tile, index / 3, index % 3);
     return tile;
 }

@@ -26,14 +26,15 @@ cmake --build --preset release --parallel 4
 
 | Task | Start here |
 | --- | --- |
-| Launch, page routing, signal wiring | `src/main.cpp`, `src/ui/MainWindow.cpp` (`setupNavigation`, `wireCapture`, `wireSessions`, `wireStandalonePrograms`) |
+| Launch, page routing, signal wiring | `src/main.cpp`, `src/ui/MainWindow.cpp` (`setupNavigation`, `wireCapture`, `wireSessions`, `wireRemote`, `wireStandalonePrograms`) |
 | Boot, launcher, navigation bar | `src/ui/SplashPage.cpp`, `HomePage.cpp`, `ProgramScreen.cpp`, `components/Artwork.cpp` |
 | Pi 5 SD image and startup | `image/Dockerfile`, `image/config/pi5.yaml`, `image/layer/`, `image/install.sh` and `image/files/`. Keep the boot fragments under `dualityrf.d` tracked. Update `image/verify.sh` with changes to the disk layout. |
 | Morse | `src/ui/programs/BeaconProgram.cpp` and the Beacon handlers in `MainWindow.cpp` |
 | Colors, typography, transitions, touch controls | `src/ui/Theme.*`, `components/Motion.*`, `TouchDialogs`, `DeviceBadge`, `HazardButton`, `NumpadOverlay`, `ToastManager` |
 | Screens and forms | `src/ui/programs/` composes `src/ui/panels/`. Reuse `ProgramLayout`, `SessionList`, `VizPanel` and `ICaptureControls`. |
 | Plots and analysis | `src/ui/widgets/`, `src/dsp/`, `src/pipeline/RecordingAnalyzer.*` for offline FFT, waveform previews and cache work |
-| FOB and Capture auto-save | `MainWindow::driveAutoCapture`, `CapturePipeline`, `BandTrimmer::processStream` and `IqFileWriter`. Both panels default to 250 ms of quiet. Filter and stage during RX to keep closing time independent of burst length. See `tests/RxTest.cpp`. |
+| FOB and Capture auto-save | `MainWindow::driveAutoCapture`, `AutoCaptureTrigger`, `CapturePipeline`, `BandTrimmer::processStream` and `IqFileWriter`. Both panels default to 250 ms of quiet. Filter and stage during RX to keep closing time independent of burst length. See `tests/RxTest.cpp`. |
+| Remote | `RemoteProgram`, `MainWindow::wireRemote`, `RemoteController` and `RemoteStore`. Learn one burst with `CaptureControlPanel::Purpose::Remote` and `AutoCaptureTrigger`. Play once via `PlaybackPipeline`. Preserve the old key on cancellation or failure. |
 | Session recording rows | `src/ui/programs/SessionsProgram.cpp` uses `RecordingDelegate` for the inline waveform. `SessionList` lists whole sessions. |
 | Devices and signal paths | `src/sdr/DeviceManager.*`, SoapySDR adapter, `src/pipeline/`, `src/core/RingBuffer.h` |
 | Receive corrections | `DevicesProgram` and `TouchDialogs` save DC, I/Q and offset tuning under `devices/`. Each receive worker runs `src/dsp/RxConditioner.*` before the spectrum, detection and recording paths. Keep hardware tuning separate from logical frequency and TX. Run `tests/RxTest.cpp` through CTest. |
@@ -43,12 +44,12 @@ cmake --build --preset release --parallel 4
 
 ## Implementation notes
 
-- Register a program with `MainWindow::addProgram` in `setupNavigation`. Use a screen pointer for navigation. The three-column grid already holds 12 keys. Check tile size and the navigation test if adding another. DEVICES and SESSIONS remember their caller.
+- Register a program with `MainWindow::addProgram` in `setupNavigation`. Use a screen pointer for navigation. The launcher scrolls vertically with three keys per row. Keep its header and footer fixed and update the swipe and navigation test when adding programs. DEVICES and SESSIONS remember their caller.
 - Keep widget work on the Qt main thread. `Motion::switchPage` changes the page immediately, then animates a cached frame. Keep stop-on-leave logic synchronous. Preserve hardware stop paths and the visible state of active controls.
 - Use `Theme::accent` for purple highlights and keep teal RX and coral TX distinct. The `FILAMENT` mapping in `cad/legacy/models.py` sets the enclosure preview colors. The compute deck is black and the other printed parts are purple.
 - Use `Theme` roles, bundled Noto fonts and `Art::Glyph` icons. Check long device names, forms at maximum width, keypad visibility, empty states and back navigation at native resolution. Avoid a second scroll area around a list with its own touch scrolling.
 - Keep device access in the adapter and stream processing on workers. A single `RecordingAnalyzer` serializes offline comparisons and cache writes. Pass value snapshots to jobs, discard stale results and avoid retaining UI or session pointers in worker lambdas.
-- On Linux sessions default to `$XDG_DATA_HOME/duality-rf/Sessions` or `~/.local/share/duality-rf/Sessions`. IQ is interleaved cs16 by default. Preserve existing files and metadata compatibility. `QSettings` keys use `devices/`, `capture/` and `captureProg/`. Generate temporary IQ data for tests.
+- On Linux sessions default to `$XDG_DATA_HOME/duality-rf/Sessions` or `~/.local/share/duality-rf/Sessions`. IQ is interleaved cs16 by default. Preserve existing files and metadata compatibility. `QSettings` keys use `devices/`, `capture/`, `captureProg/` and `remote/`. The eight remote keys live in `Remote/` alongside `Sessions/`. Generate temporary IQ data for tests.
 - V2.2 uses the HackRF base for both Pocket and Stacked configurations. Keep the NOBIS cradle independently removable and the Geekworm board on the deck. Check the upright RTL-SDR Blog V3 bay against its 71 mm case and 92 mm overall length. Keep all reference hardware out of the printable STL and 3MF files.
 - The V3 fit study reuses the V2.2 radio base, cradle, M3 × 40 screw seats and side springs. It centres the Pi, turns the Geekworm 180°, shifts the receiver 20 mm left and supports the 4.3″ panel on four outer bosses. Keep V3 exports directly under `cad/`. V3 uses the 480 × 800 DSI profile. Keep the 320 × 480 SPI profile available for V2.2.
 - The printed test strip confirmed Ø4.6 mm corner bores for Bolatus M3 × 6 × 5 inserts. Use `cad/legacy/fasteners.py` for the shared dimensions. The HackRF and Pi board standoffs use separate plastic screw pilots.

@@ -10,18 +10,7 @@
 
 namespace duality {
 
-namespace {
-
-// Settings persisted across restarts. Kept separate from the FOB capture panel
-// so the two programs remember their own tuning.
-const auto kFrequencyKey = QStringLiteral("captureProg/frequencyMHz");
-const auto kPeakThresholdKey = QStringLiteral("captureProg/peakThresholdDb");
-const auto kCaptureRangeKey = QStringLiteral("captureProg/rangeKHz");
-const auto kHangTimeKey = QStringLiteral("captureProg/hangTimeMs");
-
-} // namespace
-
-CaptureControlPanel::CaptureControlPanel(QWidget *parent)
+CaptureControlPanel::CaptureControlPanel(QWidget *parent, Purpose purpose)
     : QWidget(parent)
     , m_frequency(new QDoubleSpinBox(this))
     , m_sampleRate(new QDoubleSpinBox(this))
@@ -94,8 +83,15 @@ CaptureControlPanel::CaptureControlPanel(QWidget *parent)
     auto *layout = new QFormLayout(this);
     layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     // Mode and the single arming button up top so they stay in view.
-    layout->addRow(m_recordButton);
-    layout->addRow(tr("Mode"), m_mode);
+    if (purpose == Purpose::Remote) {
+        // Remote always learns one automatic segment and owns its fixed footer.
+        m_mode->setCurrentIndex(1);
+        m_mode->hide();
+        m_recordButton->hide();
+    } else {
+        layout->addRow(m_recordButton);
+        layout->addRow(tr("Mode"), m_mode);
+    }
     layout->addRow(tr("Frequency"), m_frequency);
     layout->addRow(tr("Sample rate"), m_sampleRate);
     layout->addRow(tr("Bandwidth"), m_bandwidth);
@@ -127,26 +123,24 @@ CaptureControlPanel::CaptureControlPanel(QWidget *parent)
             });
     applyMode();
 
-    // Restore the last used values, then persist every edit.
     QSettings settings;
-    m_frequency->setValue(
-        settings.value(kFrequencyKey, m_frequency->value()).toDouble());
-    m_peakThreshold->setValue(
-        settings.value(kPeakThresholdKey, m_peakThreshold->value())
-            .toDouble());
-    m_captureRange->setValue(
-        settings.value(kCaptureRangeKey, m_captureRange->value()).toDouble());
-    m_hangTime->setValue(
-        settings.value(kHangTimeKey, m_hangTime->value()).toDouble());
-    const auto persist = [this](QDoubleSpinBox *box, const QString &key) {
+    const bool remote = purpose == Purpose::Remote;
+    const QString group = remote ? QStringLiteral("remote/") : QStringLiteral("captureProg/");
+    const auto persist = [&](QDoubleSpinBox *box, const QString &name) {
+        const QString key = group + name;
+        box->setValue(settings.value(key, box->value()).toDouble());
         connect(box, &QDoubleSpinBox::valueChanged, this,
                 [key](double value) { QSettings().setValue(key, value); });
     };
-    persist(m_frequency, kFrequencyKey);
-    persist(m_peakThreshold, kPeakThresholdKey);
-    persist(m_captureRange, kCaptureRangeKey);
-    persist(m_hangTime, kHangTimeKey);
-
+    persist(m_frequency, "frequencyMHz");
+    persist(m_peakThreshold, "peakThresholdDb");
+    persist(m_captureRange, "rangeKHz");
+    persist(m_hangTime, "hangTimeMs");
+    if (remote) {
+        persist(m_sampleRate, "sampleRateMHz");
+        persist(m_bandwidth, "bandwidthMHz");
+        persist(m_gain, "rxGainDb");
+    }
     setRunning(false);
 }
 

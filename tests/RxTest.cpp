@@ -4,7 +4,9 @@
 #include "dsp/SpectrumAccumulator.h"
 #include "dsp/SpectrumProcessor.h"
 #include "pipeline/CapturePipeline.h"
+#include "pipeline/RemoteController.h"
 #include "sdr/IReceiver.h"
+#include "sdr/ITransmitter.h"
 #include "storage/IqFileReader.h"
 
 #include <QElapsedTimer>
@@ -14,9 +16,12 @@
 #include <QTest>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <numbers>
+#include <thread>
 #include <vector>
 
 using namespace duality;
@@ -73,11 +78,177 @@ public:
     StreamParams tuned;
     std::size_t position = 0;
 };
+
+// Pace the synthetic input so the live FFT and quiet timer see a real burst.
+// Short writes on playback exercise the pipeline's partial-buffer handling.
+class RemoteRadio final : public ISDRDevice, public IReceiver, public ITransmitter {
+public:
+    const DeviceInfo &info() const override { return device; }
+    IReceiver *receiver() override { return this; }
+    ITransmitter *transmitter() override { return this; }
+    Range sampleRateRange() const override { return {1e6, 2.4e6}; }
+    Range frequencyRange() const override { return kRange; }
+    bool configure(const StreamParams &p) override
+    {
+        tuned = p;
+        return true;
+    }
+    bool start() override { return true; }
+    void stop() override {}
+    std::size_t read(std::span<Complex> dst, long) override
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(6));
+        const bool on = signalOn.load();
+        for (auto &x : dst)
+            x = on ? 0.4f * tone(15625., position++) : Complex{};
+        return dst.size();
+    }
+    std::size_t write(std::span<const Complex> src, long) override
+    {
+        const auto count = std::min<std::size_t>(src.size(), 1093);
+        sent += count;
+        return count;
+    }
+
+    DeviceInfo device;
+    StreamParams tuned;
+    std::atomic<bool> signalOn{true};
+    std::size_t position = 0;
+    qint64 sent = 0;
+};
 } // namespace
 
 class RxTest : public QObject {
     Q_OBJECT
 private slots:
+    void autoTrigger()
+    {
+        using namespace std::chrono_literals;
+        using Action = AutoCaptureTrigger::Action;
+        AutoCaptureTrigger trigger;
+        CapturePipeline::Plan plan;
+        plan.params = kRadio;
+        plan.captureRangeHz = 40000.;
+        trigger.configure(plan, -30., 250.);
+        QCOMPARE(plan.trigger, "auto");
+        QCOMPARE(plan.preRollSamples, 200000);
+        QCOMPARE(plan.minSegmentSamples, 300000);
+
+        const auto t = AutoCaptureTrigger::Clock::now();
+        QVector<float> frame(2048, -90.f);
+        frame[1500] = -12.f; // out of band
+        frame[1024] = -35.f;
+        QCOMPARE(trigger.update(frame, t), Action::None);
+        frame[1024] = -20.f;
+        QCOMPARE(trigger.update(frame, t + 10ms), Action::Begin);
+        frame[1024] = -35.f; // hysteresis keeps the capture open
+        QCOMPARE(trigger.update(frame, t + 200ms), Action::None);
+        frame[1024] = -90.f;
+        QCOMPARE(trigger.update(frame, t + 449ms), Action::None);
+        QCOMPARE(trigger.update(frame, t + 450ms), Action::End);
+        QCOMPARE(trigger.trailingSamples(), 300000);
+        frame[1024] = -20.f;
+        QCOMPARE(trigger.update(frame, t + 500ms), Action::None);
+        trigger.rearm();
+        QCOMPARE(trigger.update(frame, t + 510ms), Action::Begin);
+    }
+
+    void remoteKeys()
+    {
+        using State = RemoteController::State;
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const auto radio = std::make_shared<RemoteRadio>();
+        const int index = 1;
+        RemoteController remote(folder.path());
+        QSignalSpy saved(&remote, &RemoteController::saved);
+        QSignalSpy errors(&remote, &RemoteController::errorOccurred);
+        const auto learn = [&] {
+            radio->signalOn = true;
+            remote.learn(index, "Lamp", radio, kRadio, {}, 40000., -25., 250.);
+        };
+        learn();
+        QTRY_COMPARE_WITH_TIMEOUT(remote.state(), State::Recording, 3000);
+        QCOMPARE(remote.activeKey(), index);
+        QTest::qWait(300);
+        radio->signalOn = false;
+        QTRY_COMPARE_WITH_TIMEOUT(saved.size(), 1, 4000);
+        QCOMPARE(saved.first().first().toInt(), index);
+        QCOMPARE(remote.state(), State::Idle);
+        const auto original = remote.store().load(index);
+        QVERIFY(original);
+        QCOMPARE(original->name, "Lamp");
+        QCOMPARE(original->recording.trigger, "auto");
+        QCOMPARE(original->recording.frequencyHz, kRadio.frequencyHz);
+        QCOMPARE(original->recording.sampleRateHz, kRadio.sampleRateHz);
+        QVERIFY(!remote.store().load(0));
+        QVERIFY(!QFileInfo::exists(folder.filePath("Sessions")));
+        QVERIFY(remote.rename(index, "Desk lamp"));
+
+        // Cancel while the writer has enough samples to commit a segment.
+        const auto pending = remote.store().nextPath(index);
+        QVERIFY(pending != original->path);
+        learn();
+        QTRY_COMPARE_WITH_TIMEOUT(remote.state(), State::Recording, 3000);
+        QVERIFY(!remote.clear(index));
+        QTest::qWait(250);
+        remote.stop();
+        QCoreApplication::processEvents();
+        QCOMPARE(remote.state(), State::Idle);
+        QCOMPARE(saved.size(), 1);
+        QVERIFY(!QFileInfo::exists(pending));
+        QCOMPARE(radio->sent, 0);
+        QCOMPARE(errors.size(), 0);
+
+        RemoteController restored(folder.path());
+        const auto key = restored.store().load(index);
+        QVERIFY(key);
+        QCOMPARE(key->name, "Desk lamp");
+        QCOMPARE(key->path, original->path);
+        QSignalSpy failures(&restored, &RemoteController::errorOccurred);
+        restored.play(index, nullptr, 26.);
+        QCOMPARE(failures.size(), 1);
+        QCOMPARE(restored.state(), State::Idle);
+        restored.play(index, radio, 26.);
+        QCOMPARE(restored.state(), State::Playing);
+        restored.play(index, radio, 40.); // ignore a second tap while playing
+        QVERIFY(!restored.rename(index, "Other"));
+        QTRY_COMPARE_WITH_TIMEOUT(restored.state(), State::Idle, 4000);
+        QCOMPARE(failures.size(), 1);
+        QCOMPARE(radio->tuned.frequencyHz, key->recording.frequencyHz);
+        QCOMPARE(radio->tuned.sampleRateHz, key->recording.sampleRateHz);
+        QCOMPARE(radio->tuned.gainDb, 26.);
+        QCOMPARE(radio->sent, key->recording.samples);
+
+        // Stopping and immediately starting another operation must not let a
+        // queued completion from the first one cancel the second.
+        restored.play(index, radio, 15.);
+        restored.stop();
+        QCOMPARE(restored.state(), State::Idle);
+        const auto sentBeforeRestart = radio->sent;
+        restored.play(index, radio, 20.);
+        QTRY_COMPARE_WITH_TIMEOUT(restored.state(), State::Idle, 4000);
+        QCOMPARE(radio->sent - sentBeforeRestart, key->recording.samples);
+
+        // Only a valid, complete replacement may retire the first file.
+        RemoteStore store(folder.path());
+        auto metadata = key->recording;
+        metadata.file = QFileInfo(pending).fileName();
+        QVERIFY(!store.save(index, "Fan", metadata));
+        QVERIFY(QFile::copy(key->path, pending));
+        QVERIFY(store.save(index, "Fan", metadata));
+        QVERIFY(!QFileInfo::exists(key->path));
+        QVERIFY(store.load(index));
+        QVERIFY(QFile::resize(pending, 10));
+        QVERIFY(!store.load(index));
+        restored.play(index, radio, 26.);
+        QCOMPARE(failures.size(), 2);
+        QCOMPARE(restored.state(), State::Idle);
+        QVERIFY(restored.clear(index));
+        QVERIFY(!QFileInfo::exists(pending));
+        QVERIFY(!store.load(index));
+    }
+
     void streamingFilterMatchesCentredFir()
     {
         std::vector<Complex> data(8631);

@@ -1,4 +1,5 @@
 #include "storage/IqFileWriter.h"
+#include "storage/RemoteStore.h"
 #include "storage/SessionStore.h"
 #include "ui/HomePage.h"
 #include "ui/MainWindow.h"
@@ -15,6 +16,7 @@
 #include "ui/programs/CaptureProgram.h"
 #include "ui/programs/DevicesProgram.h"
 #include "ui/programs/SessionsProgram.h"
+#include "ui/programs/RemoteProgram.h"
 #include "ui/widgets/WaterfallWidget.h"
 #include "ui/widgets/SpectrumWidget.h"
 
@@ -30,6 +32,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QScroller>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStackedWidget>
@@ -378,7 +381,7 @@ private slots:
                 preview(dialog, "morse-keyboard");
                 button(dialog, accept ? "OK" : "CANCEL")->click();
             });
-            TouchDialogs::editMorseMessage(&field);
+            TouchDialogs::editText(&field, tr("MORSE MESSAGE"));
             QCOMPARE(field.text(), accept ? "AB 2" : "CQ");
         }
     }
@@ -481,6 +484,22 @@ private slots:
         SessionStore store;
         auto session = store.createSession();
         QVERIFY(session);
+        RemoteStore remote;
+        const QStringList names{"DESK LAMP", "FAN", "LIGHTS OFF"};
+        for (int i = 0; i < names.size(); ++i) {
+            const QString path = remote.nextPath(i);
+            RecordingMetadata meta;
+            meta.file = QFileInfo(path).fileName();
+            meta.sampleRateHz = 2e6;
+            meta.frequencyHz = i == 1 ? 434.2e6 : 433.8e6;
+            meta.samples = 1024;
+            {
+                IqFileWriter writer(path);
+                QVERIFY(writer.write(std::vector<Complex>(meta.samples)));
+                QVERIFY(writer.finalize());
+            }
+            QVERIFY(remote.save(i, names[i], meta));
+        }
         MainWindow window(false);
         window.show();
         auto *stack = qobject_cast<QStackedWidget *>(window.centralWidget());
@@ -498,14 +517,47 @@ private slots:
         QTest::qWait(200);
         preview(&window, "home");
         const auto tiles = home->findChildren<QAbstractButton *>("programKey");
-        QCOMPARE(tiles.size(), 12);
-        QVERIFY(button(home, "MORSE"));
+        QCOMPARE(tiles.size(), 13);
+        QVERIFY(button(home, "MORSE") && button(home, "REMOTE"));
+        auto *scroll = home->findChild<QScrollArea *>("launcherScroll");
+        QVERIFY(scroll && scroll->verticalScrollBar()->maximum() > 0);
+        QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+        QCOMPARE(tiles[0]->y(), tiles[2]->y());
+        QCOMPARE(tiles[0]->x(), tiles[3]->x());
+        auto *viewport = scroll->viewport();
+        const int start = viewport->height() * 3 / 4;
+        auto *device = QTest::createTouchDevice();
+        auto swipe = QTest::touchEvent(viewport, device, false);
+        swipe.press(0, {60, start}, viewport).commit();
+        for (int n = 1; n <= 6; ++n) {
+            QTest::qWait(18);
+            swipe.move(0, {60, start - 24 * n}, viewport).commit();
+        }
+        swipe.release(0, {60, start - 144}, viewport).commit();
+        QTRY_VERIFY(scroll->verticalScrollBar()->value() > 0);
+        QScroller::scroller(viewport)->stop();
+        QCOMPARE(stack->currentWidget(), home);
+        scroll->verticalScrollBar()->setValue(0);
         for (auto *tile : tiles) {
-            QVERIFY(home->rect().contains(tile->geometry()));
+            scroll->ensureWidgetVisible(tile, 0, 0);
+            QCoreApplication::processEvents();
+            const auto mapped = tile->mapTo(viewport, QPoint());
+            QVERIFY(viewport->rect().contains(QRect(mapped, tile->size())));
+            if (tile == tiles.last())
+                preview(&window, "more");
             for (auto *other : tiles)
                 if (other != tile)
                     QVERIFY(!tile->geometry().intersects(other->geometry()));
-            tap(tile, QPoint(10, 8)); // top of the printed number
+            if (tile->text() == "REMOTE") {
+                // A short touch in the same scroll area must still open a program.
+                const auto center = tile->mapTo(viewport, tile->rect().center());
+                QTest::touchEvent(viewport, device).press(0, center, viewport);
+                QTest::touchEvent(viewport, device).release(0, center, viewport);
+                QTRY_VERIFY(stack->currentWidget() != home);
+                QTest::qWait(200);
+            } else {
+                tap(tile, QPoint(10, 8)); // top of the printed number
+            }
             auto *page = qobject_cast<ProgramScreen *>(stack->currentWidget());
             QVERIFY(page);
             QCOMPARE(page->findChild<QLabel *>("programTitle")->text(), tile->text());
@@ -533,6 +585,68 @@ private slots:
                 QVERIFY(page->rect().contains(badge->mapTo(page, badge->rect().bottomRight())));
             page->setRxName({});
             page->setTxName({});
+            if (auto *program = page->findChild<RemoteProgram *>()) {
+                auto *back = page->findChild<QToolButton *>("backButton");
+                QSignalSpy play(program, &RemoteProgram::playRequested);
+                QSignalSpy learn(program, &RemoteProgram::learnRequested);
+                auto *empty = program->findChild<QAbstractButton *>("remoteKey4");
+                auto *saved = button(page, "DESK LAMP");
+                QVERIFY(empty && saved && back);
+                tap(empty);
+                checkWidth(page);
+                preview(&window, "remote-setup");
+                QCOMPARE(program->controls()->trigger(), "auto");
+                QVERIFY(program->controls()->captureRangeHz() > 0);
+                QVERIFY(button(page, "AUTO CAPTURE"));
+                tap(button(page, "AUTO CAPTURE"));
+                QCOMPARE(learn.count(), 1);
+                QCOMPARE(learn.first()[0].toInt(), 3);
+                QCOMPARE(play.count(), 0);
+                tap(back);
+                QCOMPARE(stack->currentWidget(), page);
+                auto *gain = program->findChild<QDoubleSpinBox *>("remoteGain");
+                auto *pad = window.findChild<NumpadOverlay *>();
+                auto *lower = button(page, "LIGHTS OFF");
+                QVERIFY(gain && pad && lower);
+                gain->setFocus(Qt::MouseFocusReason);
+                QTRY_VERIFY(pad->isVisible());
+                tap(lower, lower->rect().center());
+                QVERIFY(!pad->isVisible());
+                QCOMPARE(play.count(), 0);
+                tap(saved, saved->rect().center());
+                QCOMPARE(play.count(), 1);
+                QCOMPARE(play.first()[0].toInt(), 0);
+                tap(button(page, "EDIT KEYS"));
+                tap(saved);
+                QCOMPARE(play.count(), 1);
+                QVERIFY(button(page, "REPLACE SIGNAL"));
+                QTimer::singleShot(0, &window, [] {
+                    auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                    QVERIFY(dialog);
+                    QTimer::singleShot(3000, dialog, &QDialog::reject);
+                    auto *name = dialog->findChild<QLineEdit *>();
+                    QVERIFY(name);
+                    name->setText("TABLE LAMP");
+                    dialog->accept();
+                });
+                tap(button(page, "NAME"));
+                QVERIFY(remote.load(0));
+                QCOMPARE(remote.load(0)->name, "TABLE LAMP");
+                for (const QString &action : {QString("REPLACE SIGNAL"), QString("DELETE")}) {
+                    QTimer::singleShot(0, &window, [] {
+                        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                        QVERIFY(dialog);
+                        dialog->reject();
+                    });
+                    tap(button(page, action));
+                    QVERIFY(remote.load(0));
+                    QCOMPARE(learn.count(), 1);
+                }
+                tap(back);
+                QVERIFY(button(page, "EDIT KEYS"));
+                QVERIFY(button(page, "TABLE LAMP"));
+                QCOMPARE(store.listSessionDirs().size(), 1);
+            }
             if (tile->text() == "FOB") {
                 tap(button(page, "CONCURRENT TX"));
                 preview(&window, "concurrent");

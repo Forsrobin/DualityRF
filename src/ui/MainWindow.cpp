@@ -23,6 +23,7 @@
 #include "ui/programs/JamProgram.h"
 #include "ui/programs/LookingProgram.h"
 #include "ui/programs/RepeaterProgram.h"
+#include "ui/programs/RemoteProgram.h"
 #include "ui/programs/SentryProgram.h"
 #include "ui/programs/SessionsProgram.h"
 #include "ui/widgets/SpectrumWidget.h"
@@ -68,6 +69,7 @@ MainWindow::MainWindow(bool discoverDevices)
   setupNavigation();
   wireCapture();
   wireSessions();
+  wireRemote();
   wireStandalonePrograms();
   if (discoverDevices)
     m_deviceManager.rescan();
@@ -119,6 +121,10 @@ void MainWindow::setupNavigation() {
   m_waterfallViews.push_back(m_captureProgram->waterfallView());
   addProgram(tr("CAPTURE"), Art::Glyph::Capture,
              m_captureProgram);
+
+  m_remoteProgram = new RemoteProgram(&m_remote, this);
+  m_remoteScreen = addProgram(tr("REMOTE"), Art::Glyph::Remote, m_remoteProgram);
+  m_remoteScreen->setInfo({}, RemoteProgram::infoText());
 
   // LOOKING glass: monitor-only analysis tool over the shared pipeline and the
   // same broadcast views.
@@ -179,6 +185,8 @@ void MainWindow::setupNavigation() {
       m_debugProgram->refreshSessions();
     else
       m_analyzer.cancelComparison();
+    if (m_stack->currentWidget() != m_remoteScreen)
+      m_remote.stop();
     // Leaving the Jam screen stops its transmission so it can't run unseen.
     if (m_jamActive && m_stack->currentWidget() != m_jamScreen)
       stopJam();
@@ -338,6 +346,42 @@ void MainWindow::wireCapture() {
             statusBar()->showMessage(msg);
             m_toasts->show(msg);
           });
+}
+
+std::shared_ptr<ISDRDevice> MainWindow::remoteDevice(bool receive) {
+  if (m_capture.running() || m_transmit.running() || m_playback.running()) {
+    m_toasts->show(tr("Stop the active radio first"));
+    return {};
+  }
+  const auto info = receive ? m_devicesProgram->selectedRx()
+                            : m_devicesProgram->selectedTx();
+  if (!info) {
+    m_toasts->show(receive ? tr("Select an RX device first")
+                           : tr("Select a TX device first"));
+    return {};
+  }
+  auto device = m_deviceManager.open(*info);
+  if (!device)
+    m_toasts->show(tr("Cannot open %1").arg(info->displayName()));
+  return device;
+}
+
+void MainWindow::wireRemote() {
+  connect(m_remoteProgram, &RemoteProgram::learnRequested, this,
+          [this](int index, const QString &name) {
+    const auto *controls = m_remoteProgram->controls();
+    if (auto device = remoteDevice(true))
+      m_remote.learn(index, name, std::move(device), controls->streamParams(),
+                     m_devicesProgram->rxCorrections(), controls->captureRangeHz(),
+                     controls->peakThresholdDb(), controls->hangTimeMs());
+  });
+  connect(m_remoteProgram, &RemoteProgram::playRequested, this,
+          [this](int index, double gain) {
+    if (auto device = remoteDevice(false))
+      m_remote.play(index, std::move(device), gain);
+  });
+  connect(m_remoteProgram, &RemoteProgram::message, this,
+          [this](const QString &text) { m_toasts->show(text); });
 }
 
 void MainWindow::wireSessions() {
@@ -536,6 +580,7 @@ void MainWindow::wireStandalonePrograms() {
 }
 
 MainWindow::~MainWindow() {
+  m_remote.stop();
   m_capture.stop();
   m_jamMonitor.stop();
   m_beaconMonitor.stop();
@@ -559,6 +604,8 @@ ProgramScreen *MainWindow::addProgram(const QString &name, Art::Glyph glyph,
       Motion::switchPage(m_stack, screen);
   });
   connect(screen, &ProgramScreen::backRequested, this, [this, screen] {
+    if (screen == m_remoteScreen && m_remoteProgram->back())
+      return;
     QWidget *target = m_home;
     if (screen == m_devicesScreen)
       target = m_devicesReturn;
@@ -668,14 +715,9 @@ void MainWindow::startCapture(bool record) {
   plan.corrections = m_devicesProgram->rxCorrections();
   plan.trigger = m_activeCapture->trigger();
   plan.captureRangeHz = m_activeCapture->captureRangeHz();
-  if (autoMode) {
-    const double rate = plan.params.sampleRateHz;
-    const auto msToSamples = [rate](std::chrono::milliseconds ms) {
-      return static_cast<qint64>(rate * ms.count() / 1000.0);
-    };
-    plan.preRollSamples = msToSamples(kAutoPreRoll);
-    plan.minSegmentSamples = msToSamples(kAutoMinSegment);
-  }
+  if (autoMode)
+    m_autoTrigger.configure(plan, m_activeCapture->peakThresholdDb(),
+                            m_activeCapture->hangTimeMs());
   if (record && !autoMode) {
     // No duration input: record runs until the user hits STOP.
     plan.outputPath = ensureSession()->nextRecordingPath();
@@ -712,8 +754,7 @@ void MainWindow::startCapture(bool record) {
   // LOOKING glass can suppress them via its checkbox.
   m_peakMarkersEnabled = m_activeCapture->peakDetectionEnabled();
   m_monitorLive = !record || autoMode;
-  if (autoMode)
-    startAutoCapture();
+  m_autoActive = autoMode;
   // Replay mode (auto record only): count segments so the second one triggers
   // the switch to monitor-and-replay. FOB-only feature.
   m_replayActive =
@@ -727,55 +768,18 @@ void MainWindow::startCapture(bool record) {
                                     : tr("Monitoring…"));
 }
 
-void MainWindow::startAutoCapture() {
-  m_autoActive = true;
-  m_autoPhase = AutoPhase::WaitSignal;
-  const StreamParams p = m_activeCapture->streamParams();
-  m_autoBandCenterHz = p.frequencyHz;
-  m_autoBandHalfHz = m_activeCapture->captureRangeHz();
-  m_autoSampleRateHz = p.sampleRateHz;
-  m_autoOnThresholdDb = static_cast<float>(m_activeCapture->peakThresholdDb());
-  m_autoOffThresholdDb = m_autoOnThresholdDb - kAutoHysteresisDb;
-  m_autoHangTime = std::chrono::milliseconds(
-      static_cast<qint64>(m_activeCapture->hangTimeMs()));
-  ensureSession();
-}
-
 void MainWindow::driveAutoCapture(const QVector<float> &row) {
-  const auto now = std::chrono::steady_clock::now();
-  switch (m_autoPhase) {
-  case AutoPhase::WaitSignal:
-    // Open on the higher on-threshold so noise near the level does not arm.
-    if (m_peakDetector.signalPresent(row, m_autoBandCenterHz, m_autoBandHalfHz,
-                                     m_autoOnThresholdDb)) {
-      m_capture.beginSegment(ensureSession()->nextRecordingPath());
-      m_autoPhase = AutoPhase::Recording;
-      m_autoLastSignal = now;
-      statusBar()->showMessage(tr("Capturing transmission…"));
-      m_toasts->show(tr("Auto capture triggered"));
-    }
+  switch (m_autoTrigger.update(row)) {
+  case AutoCaptureTrigger::Action::Begin:
+    m_capture.beginSegment(ensureSession()->nextRecordingPath());
+    statusBar()->showMessage(tr("Capturing transmission…"));
+    m_toasts->show(tr("Auto capture triggered"));
     break;
-  case AutoPhase::Recording:
-    // Hold open on the lower off-threshold (hysteresis) and only close
-    // after the signal has stayed gone for the full hang time.
-    if (m_peakDetector.signalPresent(row, m_autoBandCenterHz, m_autoBandHalfHz,
-                                     m_autoOffThresholdDb)) {
-      m_autoLastSignal = now;
-    } else if (now - m_autoLastSignal >= m_autoHangTime) {
-      // Drop the silence held open past the signal (the hang window minus
-      // a small post-roll) so the stored file ends near the transmission.
-      const auto silence =
-          std::chrono::duration_cast<std::chrono::milliseconds>(
-              now - m_autoLastSignal);
-      const auto drop = silence - std::min(silence, kAutoPostPad);
-      const qint64 dropSamples =
-          static_cast<qint64>(m_autoSampleRateHz * drop.count() / 1000.0);
-      m_capture.endSegment(dropSamples);
-      m_autoPhase = AutoPhase::Finalizing;
-    }
+  case AutoCaptureTrigger::Action::End:
+    m_capture.endSegment(m_autoTrigger.trailingSamples());
     break;
-  case AutoPhase::Finalizing:
-    break; // waiting for the worker to commit the segment
+  case AutoCaptureTrigger::Action::None:
+    break;
   }
 }
 
@@ -826,7 +830,6 @@ void MainWindow::enterReplayMonitor() {
 
   // Leave segment capture: the pipeline keeps receiving, now a plain monitor.
   m_autoActive = false;
-  m_autoPhase = AutoPhase::WaitSignal;
 
   // Replay the first captured signal on the transmitter.
   if (m_replayFirstPath.isEmpty()) {
@@ -854,7 +857,7 @@ void MainWindow::rearmAuto() {
   // Re-arm for the next transmission; a segment finalized during stop
   // (m_autoActive already false) does not re-arm.
   if (m_autoActive)
-    m_autoPhase = AutoPhase::WaitSignal;
+    m_autoTrigger.rearm();
 }
 
 bool MainWindow::startConcurrentTx(const StreamParams &captureParams) {
@@ -1278,7 +1281,6 @@ void MainWindow::stopCapture() {
   // Clear the auto flag first so a segment finalized during stop is kept
   // but does not re-arm the state machine.
   m_autoActive = false;
-  m_autoPhase = AutoPhase::WaitSignal;
   m_replayActive = false;
   m_capture.stop();
   m_transmit.stop();
@@ -1362,6 +1364,7 @@ void MainWindow::startPlayback(const QString &absPath,
 
 void MainWindow::closeEvent(QCloseEvent *event) {
   // Fixed-size popout: no geometry/state to persist.
+  m_remote.stop();
   m_capture.stop();
   m_jamMonitor.stop();
   m_beaconMonitor.stop();

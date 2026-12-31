@@ -22,6 +22,19 @@ the next directory gains a suffix such as `_001`. Each JSON file is committed
 individually using `QSaveFile` so an interrupted update preserves the
 previous file.
 
+## Remote keys
+
+`<data root>/Remote/` holds up to eight keys independently of session history.
+For each saved key, `key-N.json` (N = 1 to 8) contains the key name and one
+`RecordingMetadata` object at the top level. Its `file` field selects either
+`key-N-a.iq` or `key-N-b.iq`. Both use the same cs16 format as sessions.
+Back up the whole directory while the application is idle.
+
+`RemoteStore` checks the basename, format and sample count before playback.
+A replacement stages the inactive IQ file, commits the new JSON with
+`QSaveFile` and then removes the previous IQ file. Cancelling leaves the
+previous key selected. Deleting a session has no effect on remote keys.
+
 ## IQ files (`recording_NNN.iq`)
 
 Raw interleaved samples, no header (all description lives in
