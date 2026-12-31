@@ -15,14 +15,18 @@
 #include "ui/panels/SessionList.h"
 #include "ui/programs/CaptureProgram.h"
 #include "ui/programs/DevicesProgram.h"
+#include "ui/programs/IdentifierProgram.h"
 #include "ui/programs/SessionsProgram.h"
 #include "ui/programs/RemoteProgram.h"
+#include "ui/widgets/IdentifierScope.h"
 #include "ui/widgets/WaterfallWidget.h"
 #include "ui/widgets/SpectrumWidget.h"
 
 #include <QComboBox>
 #include <QDialog>
+#include <QDir>
 #include <QDoubleSpinBox>
+#include <QJsonDocument>
 #include <QFile>
 #include <QFileSystemModel>
 #include <QLabel>
@@ -152,6 +156,72 @@ private slots:
         QVERIFY(!session->fftCache().lookup(meta.file).has_value());
     }
 
+    void sessionBrowser()
+    {
+        SessionStore store(m_data.filePath("browser"));
+        const QDateTime base(QDate(2026, 8, 24), QTime(13, 47, 21));
+        // Include an empty session and two names that only differ in suffix.
+        for (int i = 0; i < 9; ++i) {
+            const auto time = base.addSecs(i < 2 ? 0 : -i * 18173);
+            const auto name = time.toString("'Session_'yyyy-MM-dd_HH-mm-ss")
+                              + (i == 0 ? "_001" : "");
+            const auto path = QDir(store.sessionsDir()).filePath(name);
+            QVERIFY(QDir().mkpath(path));
+            QFile info(path + "/session.json");
+            QVERIFY(info.open(QIODevice::WriteOnly));
+            info.write(QJsonDocument(QJsonObject{{"created", time.toString(Qt::ISODate)}}).toJson());
+            info.close();
+            auto session = Session::load(path);
+            QVERIFY(session);
+            for (int j = 0; j < (i + 3) % 8; ++j) {
+                RecordingMetadata meta;
+                meta.file = QString("recording_00%1.iq").arg(j + 1);
+                meta.frequencyHz = j == 2 ? 434.2e6 : 433.8e6;
+                meta.sampleRateHz = 2e6;
+                meta.durationSec = 0.32 + j * 0.13;
+                if (i == 0) {
+                    // The opened session needs real IQ for each visible thumbnail.
+                    meta.samples = qRound64(meta.sampleRateHz * meta.durationSec);
+                    std::vector<Complex> data(meta.samples);
+                    for (int k = 0; k < meta.samples; ++k)
+                        if ((k / (15000 + j * 5000)) % (j + 3) < 2)
+                            data[k] = {0.25f + 0.1f * ((k / 6000) % 6), 0.f};
+                    IqFileWriter writer(session->recordingPath(meta));
+                    QVERIFY(writer.write(data));
+                    QVERIFY(writer.finalize());
+                }
+                session->addRecording(meta);
+            }
+        }
+        RecordingAnalyzer analyzer;
+        auto *page = new SessionsProgram(&store, &analyzer);
+        ProgramScreen screen("SESSIONS", page);
+        screen.setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight - Theme::px(20));
+        screen.show();
+        auto *sessions = page->findChild<SessionList *>();
+        QVERIFY(sessions);
+        auto *list = sessions->findChild<QListWidget *>();
+        QVERIFY(list);
+        QTRY_COMPARE(list->count(), 9);
+        QCOMPARE(list->horizontalScrollBar()->maximum(), 0);
+        QVERIFY(list->item(0)->text().contains("001"));
+        QVERIFY(list->item(0)->text().contains("3 recordings"));
+        QVERIFY(!list->item(1)->text().contains("001"));
+        QVERIFY(list->item(5)->text().contains("0 recordings"));
+        QTest::qWait(50);
+        preview(&screen, "sessions-list");
+        QSignalSpy opened(sessions, &SessionList::sessionActivated);
+        QSignalSpy waveforms(&analyzer, &RecordingAnalyzer::waveformReady);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
+                          list->visualItemRect(list->item(0)).center());
+        QCOMPARE(opened.count(), 1);
+        QCOMPARE(opened.first().first().toString(), store.listSessionDirs().first());
+        QTRY_COMPARE(waveforms.size(), 3);
+        QTest::qWait(200);
+        checkWidth(page);
+        preview(&screen, "sessions-detail");
+    }
+
     void recordingWaveforms()
     {
         SessionStore store(m_data.filePath("waveforms"));
@@ -228,6 +298,47 @@ private slots:
         QTRY_COMPARE(previews.last()[0].toInt(), 4);
         list->verticalScrollBar()->setValue(0);
         QCOMPARE(previews.size(), 5);
+    }
+
+    void identifierContrast()
+    {
+        IdentifierScope dial(nullptr);
+        dial.resize(Theme::kDisplayWidth - Theme::px(14), Theme::kDisplayHeight - Theme::px(128));
+        dial.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dial));
+        const StreamParams band{433.92e6, 2e6};
+        dial.setTuning(band, -20.f);
+        IdentifierScan scan;
+        // Put a single carrier at twelve o’clock. Count the vertical extent
+        // of the gold stroke while excluding the separate level meter.
+        const auto stroke = [&](float floor, float rise) {
+            scan.start(band, -20.f);
+            dial.setScan(scan);
+            QVector<float> frame(2048, floor);
+            frame[1024] += rise;
+            scan.observe(frame);
+            dial.setScan(scan);
+            const auto image = dial.grab().toImage();
+            int first = image.height(), last = -1;
+            for (int y = 0; y < image.height() / 2; ++y) {
+                const QColor pixel = image.pixelColor(image.width() / 2, y);
+                if (pixel.red() > 200 && pixel.green() > 150 && pixel.blue() < 150) {
+                    first = std::min(first, y);
+                    last = y;
+                }
+            }
+            return std::max(0, last - first + 1);
+        };
+        QCOMPARE(stroke(-42.f, 2.f), 0);
+        const int lowGain = stroke(-82.f, 8.f);
+        const int highGain = stroke(-42.f, 8.f);
+        QVERIFY(highGain >= Theme::px(12));
+        QVERIFY(std::abs(lowGain - highGain) <= 1);
+        QCOMPARE(scan.state(), IdentifierScan::State::Searching);
+        QCOMPARE(scan.peak()->powerDb, -34.f);
+        QVERIFY(stroke(-42.f, 32.f) > highGain + Theme::px(8));
+        QCOMPARE(scan.state(), IdentifierScan::State::Collecting);
+        QCOMPARE(scan.peak()->powerDb, -10.f);
     }
 
     void spectrumTouch()
@@ -585,6 +696,74 @@ private slots:
                 QVERIFY(page->rect().contains(badge->mapTo(page, badge->rect().bottomRight())));
             page->setRxName({});
             page->setTxName({});
+            if (auto *identifier = page->findChild<IdentifierProgram *>()) {
+                using namespace std::chrono_literals;
+                auto *band = identifier->findChild<QComboBox *>();
+                auto *gate = identifier->findChild<QSpinBox *>();
+                auto *dial = identifier->findChild<QWidget *>("identifierScope");
+                QVERIFY(band && gate && dial);
+                QCOMPARE(identifier->streamParams().frequencyHz, 433.92e6);
+                QCOMPARE(identifier->thresholdDb(), -20.f);
+                const auto idle = dial->grab().toImage();
+                band->setCurrentIndex(4);
+                gate->setValue(-46);
+                QCOMPARE(identifier->streamParams().sampleRateHz, 10e6);
+                QVERIFY(idle != dial->grab().toImage());
+                preview(&window, "identifier-wide");
+                band->setCurrentIndex(1);
+                gate->setValue(-20);
+
+                IdentifierScan scan;
+                QSignalSpy start(identifier, &IdentifierProgram::startRequested);
+                tap(button(page, "START"));
+                QCOMPARE(start.count(), 1);
+                QVERIFY(button(page, "START")); // hardware-free launch, no receiver selected
+                scan.start(identifier->streamParams(), identifier->thresholdDb());
+                identifier->setScan(scan);
+                QVERIFY(!band->isVisible() && !gate->isVisible());
+                QVERIFY(button(page, "STOP") && !button(page, "RESET"));
+                window.statusBar()->showMessage("Scanning 433.920 MHz  ·  2 MS/s");
+                const auto t = IdentifierScan::Clock::now();
+                QVector<float> noise(2048);
+                for (int j = 0; j < noise.size(); ++j)
+                    noise[j] = -87.f + float((j * 47 + j * j) % 17) - (j % 9);
+                for (const int bin : {303, 891, 1458}) {
+                    for (int d = -45; d <= 45; ++d)
+                        noise[bin + d] += (bin == 891 ? 41 : 26) * (1.f - std::abs(d) / 46.f);
+                }
+                noise[891] = -28.f;
+                scan.observe(noise, t);
+                identifier->setScan(scan);
+                QTest::qWait(70);
+                const auto first = dial->grab().toImage();
+                QTest::qWait(90);
+                QVERIFY(first != dial->grab().toImage()); // live sweep
+                preview(&window, "identifier-search");
+                auto burst = noise;
+                burst[891] = -11.f;
+                scan.observe(burst, t + 200ms);
+                identifier->setScan(scan);
+                window.statusBar()->showMessage("Measuring signal…");
+                QTest::qWait(80);
+                preview(&window, "identifier-burst");
+                scan.observe(noise, t + 420ms);
+                identifier->setScan(scan);
+                window.statusBar()->showMessage("Identified 433.7901 MHz (-11.0 dB)");
+                QTest::qWait(550);
+                const auto locked = dial->grab().toImage();
+                QTest::qWait(70);
+                QCOMPARE(locked, dial->grab().toImage());
+                preview(&window, "identifier-lock");
+                QSignalSpy reset(identifier, &IdentifierProgram::resetRequested);
+                tap(button(page, "RESET"));
+                QCOMPARE(reset.count(), 1);
+                scan.reset();
+                identifier->setScan(scan);
+                QVERIFY(!button(page, "RESET"));
+                tap(button(page, "STOP"));
+                QVERIFY(button(page, "START"));
+                QCOMPARE(idle, dial->grab().toImage());
+            }
             if (auto *program = page->findChild<RemoteProgram *>()) {
                 auto *back = page->findChild<QToolButton *>("backButton");
                 QSignalSpy play(program, &RemoteProgram::playRequested);

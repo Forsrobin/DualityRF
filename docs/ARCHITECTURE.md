@@ -165,6 +165,24 @@ IReceiver::read()                     UI thread
 - `SpectrumProcessor` produces `fftSize`-bin rows at a bounded rate
   (default ≤ 30 rows/s) so the UI cost is constant regardless of sample rate.
 
+## Identifier
+
+`MainWindow::onIdentifierSpectrum` feeds unaveraged `detectionRowReady` rows
+into `IdentifierScan`. A trigger starts a per-bin maximum across above-threshold
+frames. After 200 ms of quiet or 3 s from onset, `PeakDetector` groups the
+envelope and reports the strongest group’s power-weighted centre. For N bins
+the spacing is the sample rate divided by N. The detector axis spans the first
+and last bin centres, with the last bin one spacing below the upper band edge.
+
+`IdentifierScope` uses 240 peak-preserving angular buckets. Only the displayed
+bars decay. A smoothed median of their maxima estimates the visible noise floor.
+The dial expands small differences above that floor, holds the scale during
+a burst and recomputes it for the locked envelope. Bars, peak marker and trigger
+arc use the same mapping. The detector and linear meter keep the original dB
+values. The static grid is cached, and the sweep timer stops on hide, standby
+or completion of the lock animation.
+The receiver remains open while locked so Reset can start a fresh measurement.
+
 ## Recording pipeline
 
 ```

@@ -13,6 +13,8 @@ add_library(duality_dsp STATIC
     WaveformGenerator.cpp
     Measurements.h
     Measurements.cpp
+    IdentifierScan.h
+    IdentifierScan.cpp
     PeakDetector.h
     PeakDetector.cpp
     BandTrimmer.h

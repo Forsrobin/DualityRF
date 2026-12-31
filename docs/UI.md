@@ -37,9 +37,37 @@ Swipe vertically on the three-column launcher to reach all 13 programs. The devi
 | Remote | Eight named keys, a touch keyboard, auto-capture with live spectrum and one-shot playback |
 | Sessions | `SessionList`, [recording waveform previews](preview/recordings.png), recording details and `PlaybackPanel` |
 | Jam, Morse, Sentry, Repeater | `ProgramLayout::dualPlot`, scrollable controls and a visible action button above the plots |
-| Identifier | Search and detection states with animated indicators |
+| Identifier | Band and trigger settings, circular spectrum, live peak and locked burst centre |
 | Debug | Asynchronous A/B measurements and spectra, offline waterfall for recording A |
 | About | Application version and project information |
+
+## Identifier
+
+[Watch a scan from standby to lock](preview/identifier.mp4). The video uses
+synthetic IQ samples and the same dial and burst detector as the application.
+
+| Standby | Searching | Signal locked |
+| --- | --- | --- |
+| [![Tuned band and trigger](preview/identifier-idle.png)](preview/identifier-idle.png) | [![Live FFT and offset](preview/identifier-search.png)](preview/identifier-search.png) | [![Held burst spectrum](preview/identifier-lock.png)](preview/identifier-lock.png) |
+
+Select an RX device, choose the band and set **Peak level**. On standby the
+dial shows the tuning, band edges and dashed trigger arc. **Start** activates
+the receiver. Frequency increases clockwise from the lower left. Twelve
+o’clock is the tuned frequency. The sweep shows scan activity. It gives no
+directional information about the source.
+
+- **Searching** shows the strongest live FFT bin even below the trigger.
+  The dial adapts to the noise floor. Background bars stay short and dim,
+  and stronger signals rise into bright teal. A gold marker picks out a
+  peak at least 6 dB above the displayed background. The dashed purple arc
+  follows the dial scale. The numbers and bottom meter stay in absolute dB.
+- **Tracking** starts when any bin exceeds the trigger. A gold arc appears
+  on the outer rim and the peak reading turns gold. The readout holds the
+  strongest peak while the live bars follow the incoming signal.
+- **Signal locked** freezes the burst envelope after 200 ms of quiet or
+  3 seconds from onset. The centre is the power-weighted frequency of the
+  strongest group of peaks. **Reset** re-arms without restarting the receiver.
+  **Stop** returns to the band and level controls.
 
 ## Remote
 
@@ -125,7 +153,14 @@ Use `Theme::setRole` for standard widgets and the same tokens in custom painters
 
 `RecordingAnalyzer` does file reads, averaging, cache work and offline waterfall generation on a worker. Changing selection or leaving Debug invalidates earlier comparison results. `SessionList` refreshes when visible so hidden copies skip redundant metadata reads.
 
-Inside a session, the teal waveform shows peak I/Q magnitude over time, scaled to each recording's own maximum. Long recordings use 72 short windows spread from start to finish, so very brief bursts between windows can be missed. The preview loads for visible rows only. Tapping it selects the recording just like tapping the filename. The [example](preview/recordings.png) uses the bundled capture and a synthetic pulse train.
+The [session browser](preview/sessions-list.png) separates time and date from
+recording count. A suffix such as `/ 001` distinguishes sessions created in
+the same second. The newest session has a teal folder and a **Latest** label.
+The same list appears in FOB and Capture.
+
+Inside a session, each row shows frequency and duration above the filename and
+sample rate. The waveform keeps its own column while the preview loads.
+The teal waveform shows peak I/Q magnitude over time, scaled to each recording's own maximum. Long recordings use 72 short windows spread from start to finish, so very brief bursts between windows can be missed. The preview loads for visible rows only. Tapping it selects the recording just like tapping the filename. The [example](preview/recordings.png) uses three synthetic pulse trains.
 
 ## Adding a screen
 

@@ -33,6 +33,10 @@ namespace {
 
 constexpr int kRecRole = Qt::UserRole;
 constexpr int kWaveformRole = Qt::UserRole + 1;
+constexpr int kFrequencyRole = Qt::UserRole + 2;
+constexpr int kDurationRole = Qt::UserRole + 3;
+constexpr int kFilenameRole = Qt::UserRole + 4;
+constexpr int kRateRole = Qt::UserRole + 5;
 
 class RecordingDelegate final : public QStyledItemDelegate {
 public:
@@ -41,42 +45,53 @@ public:
     void paint(QPainter *p, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override
     {
+        using Theme::px;
+        if (!index.data(kRecRole).isValid()) {
+            QStyledItemDelegate::paint(p, option, index);
+            return;
+        }
+
+        // Reserve the waveform column while the worker is reading. Rows stay
+        // aligned even for an empty or missing file.
+        const QRect row = option.rect;
+        const bool selected = option.state & QStyle::State_Selected;
+        const int width = std::min(px(72), row.width() / 4);
+        const int x = row.right() - px(7) - width;
+        const int y = row.center().y();
+        const int left = row.left() + px(8);
+        const int room = x - px(7) - left;
+        p->save();
+        p->setClipRect(row);
+        p->fillRect(row, selected ? Theme::selection : index.row() % 2 ? Theme::panel : Theme::scope);
+        if (selected)
+            p->fillRect(row.x(), row.y(), px(3), row.height(), Theme::accent);
+        const auto line = [&](int top, int height, const QString &title, const QString &value) {
+            const int right = p->fontMetrics().horizontalAdvance(value) + px(2);
+            const int first = std::max(0, room - right - px(3));
+            p->drawText(left, top, first, height, Qt::AlignLeft | Qt::AlignVCenter,
+                        p->fontMetrics().elidedText(title, Qt::ElideMiddle, first));
+            p->drawText(left + room - right, top, right, height, Qt::AlignRight | Qt::AlignVCenter, value);
+        };
+        p->setFont(Theme::display(px(13)));
+        p->setPen(Theme::paper);
+        line(y - px(18), px(19), index.data(kFrequencyRole).toString(), index.data(kDurationRole).toString());
+        p->setFont(Theme::mono(px(10)));
+        p->setPen(Theme::muted);
+        line(y + px(1), px(16), index.data(kFilenameRole).toString(), index.data(kRateRole).toString());
+
         const auto peaks = index.data(kWaveformRole).value<QVector<float>>();
-        if (peaks.isEmpty()) {
-            QStyledItemDelegate::paint(p, option, index);
-            return;
+        if (!peaks.isEmpty()) {
+            for (int i = 0; i < width; ++i) {
+                const auto start = i * peaks.size() / width;
+                const auto end = std::max(start + 1, (i + 1) * peaks.size() / width);
+                const float peak = *std::max_element(peaks.cbegin() + start, peaks.cbegin() + end);
+                const int h = qRound(px(12) * peak);
+                p->fillRect(x + i, y - h, 1, 2 * h + 1,
+                            i % 2 ? Theme::rx : Theme::faded(Theme::rx, 68));
+            }
+            p->fillRect(x, y, width, 1, Theme::faded(Theme::rx, 150));
         }
-
-        // Keep both lines and the selection background native. Give the
-        // duration priority when the player or list scrollbar takes space.
-        QStyleOptionViewItem opt(option);
-        initStyleOption(&opt, index);
-        const auto text = index.data().toString();
-        const auto &fm = opt.fontMetrics;
-        QString details = text.section('\n', 1);
-        const int room = opt.rect.width() - 26;
-        if (room - fm.horizontalAdvance(details) < 42)
-            details = details.simplified();
-        const int width = std::min(Theme::px(72), room - fm.horizontalAdvance(details));
-        if (width < 12) {
-            QStyledItemDelegate::paint(p, option, index);
-            return;
-        }
-        opt.text = fm.elidedText(text.section('\n', 0, 0), Qt::ElideMiddle, room - width)
-                   + QChar::LineSeparator + details;
-        opt.widget->style()->drawControl(QStyle::CE_ItemViewItem, &opt, p, opt.widget);
-
-        const int x = opt.rect.right() - 8 - width;
-        const int y = opt.rect.center().y();
-        for (int i = 0; i < width; ++i) {
-            const auto start = i * peaks.size() / width;
-            const auto end = std::max(start + 1, (i + 1) * peaks.size() / width);
-            const float peak = *std::max_element(peaks.cbegin() + start, peaks.cbegin() + end);
-            const int h = qRound(Theme::px(12) * peak);
-            p->fillRect(x + i, y - h, 1, 2 * h + 1,
-                        i % 2 ? Theme::rx : Theme::faded(Theme::rx, 68));
-        }
-        p->fillRect(x, y, width, 1, Theme::faded(Theme::rx, 150));
+        p->restore();
     }
 };
 
@@ -147,7 +162,7 @@ SessionsProgram::SessionsProgram(SessionStore *store, RecordingAnalyzer *analyze
     , m_stack(new QStackedWidget(this))
     , m_sessions(new SessionList(store, this))
     , m_detailTitle(new QLabel(this))
-    , m_detailSubtitle(new QLabel(this))
+    , m_recordingCount(makeSection({}, this))
     , m_recordings(new QListWidget(this))
     , m_recordingBox(new QWidget(this))
     , m_info(new QLabel(this))
@@ -199,11 +214,9 @@ SessionsProgram::SessionsProgram(SessionStore *store, RecordingAnalyzer *analyze
 
     Theme::setRole(m_detailTitle, "title");
     m_detailTitle->setWordWrap(true);
-    Theme::setRole(m_detailSubtitle, "muted");
+    m_detailTitle->setTextFormat(Qt::PlainText);
     detailLayout->addWidget(m_detailTitle);
-    detailLayout->addWidget(m_detailSubtitle);
-
-    detailLayout->addWidget(makeSection(tr("Recordings"), detailBody));
+    detailLayout->addWidget(m_recordingCount);
     m_recordings->setObjectName(QStringLiteral("recordings"));
     m_recordings->setItemDelegate(new RecordingDelegate(m_recordings));
     m_recordings->setWordWrap(true);
@@ -297,26 +310,25 @@ void SessionsProgram::rebuildDetail()
 {
     if (!m_session)
         return;
-    m_detailTitle->setText(m_session->name());
+    m_detailTitle->setText(SessionList::displayName(*m_session));
+    m_detailTitle->setToolTip(m_session->name());
     const auto &recordings = m_session->recordings();
-    m_detailSubtitle->setText(
-        tr("Created %1  ·  %2")
-            .arg(m_session->created().toLocalTime().toString(
-                QStringLiteral("yyyy-MM-dd HH:mm")))
-            .arg(recordingCountText(static_cast<int>(recordings.size()))));
+    m_recordingCount->setText(recordingCountText(static_cast<int>(recordings.size())));
 
     m_analyzer->cancelWaveforms();
     m_recordings->clear();
     for (int i = 0; i < recordings.size(); ++i) {
         const RecordingMetadata &m = recordings[i];
-        const QString text =
-            QStringLiteral("%1\n%2 MHz  ·  %3 MS/s  ·  %4 s")
-                .arg(m.file)
-                .arg(m.frequencyHz / 1e6, 0, 'f', 3)
-                .arg(m.sampleRateHz / 1e6, 0, 'f', 3)
-                .arg(m.durationSec, 0, 'f', 1);
-        auto *item = new QListWidgetItem(text, m_recordings);
+        const auto frequency = tr("%1 MHz").arg(m.frequencyHz / 1e6, 0, 'f', 3);
+        const auto rate = tr("%1 MS/s").arg(m.sampleRateHz / 1e6, 0, 'g', 5);
+        const auto duration = tr("%1 s").arg(m.durationSec, 0, 'f', m.durationSec < 1 ? 2 : 1);
+        auto *item = new QListWidgetItem(
+            QStringLiteral("%1  %2\n%3  %4").arg(frequency, duration, m.file, rate), m_recordings);
         item->setData(kRecRole, i);
+        item->setData(kFrequencyRole, frequency);
+        item->setData(kDurationRole, duration);
+        item->setData(kFilenameRole, m.file);
+        item->setData(kRateRole, rate);
         const int lineH = m_recordings->fontMetrics().height();
         item->setSizeHint(QSize(0, lineH * 2 + Theme::px(16)));
     }

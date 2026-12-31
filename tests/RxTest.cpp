@@ -1,4 +1,5 @@
 #include "dsp/BandTrimmer.h"
+#include "dsp/IdentifierScan.h"
 #include "dsp/PeakDetector.h"
 #include "dsp/RxConditioner.h"
 #include "dsp/SpectrumAccumulator.h"
@@ -121,6 +122,60 @@ public:
 class RxTest : public QObject {
     Q_OBJECT
 private slots:
+    void identifierScan()
+    {
+        using namespace std::chrono_literals;
+        using State = IdentifierScan::State;
+        const auto start = IdentifierScan::Clock::now();
+        IdentifierScan scan;
+        QVector<float> frame(2048, -90.f);
+        frame[1024] = -20.f;
+        scan.observe(frame, start);
+        QVERIFY(!scan.peak());
+        scan.start(kRadio, -20.f);
+        scan.observe(frame, start);
+        QCOMPARE(scan.state(), State::Searching);
+        QCOMPARE(scan.peak()->frequencyHz, kRadio.frequencyHz);
+        QCOMPARE(scan.peak()->powerDb, -20.f);
+        scan.observe(QVector<float>(2048, powerToDb(0.)), start + 10ms);
+        QCOMPARE(scan.state(), State::Searching);
+        QVERIFY(!scan.peak());
+
+        frame[768] = -16.f;
+        scan.observe(frame, start + 30ms);
+        QCOMPARE(scan.state(), State::Collecting);
+        QCOMPARE(scan.peak()->frequencyHz, kRadio.frequencyHz - 250000.);
+        frame.fill(-90.f);
+        scan.observe(frame, start + 205ms);
+        QCOMPARE(scan.state(), State::Collecting);
+        QCOMPARE(scan.trace()[768], -90.f);
+        QCOMPARE(scan.envelope()[768], -16.f);
+        frame[1152] = frame[1153] = -9.f;
+        scan.observe(frame, start + 210ms);
+        QCOMPARE(scan.peak()->frequencyHz, kRadio.frequencyHz + 125000.);
+        frame.fill(-90.f);
+        scan.observe(frame, start + 409ms);
+        QCOMPARE(scan.state(), State::Collecting);
+        scan.observe(QVector<float>(2048, powerToDb(0.)), start + 410ms);
+        QCOMPARE(scan.state(), State::Locked);
+        QCOMPARE(scan.trace()[768], -16.f);
+        QCOMPARE(scan.trace()[1152], -9.f);
+        QCOMPARE(scan.peak()->powerDb, -9.f);
+        QCOMPARE(scan.peak()->frequencyHz, kRadio.frequencyHz + 128.5 * kRadio.sampleRateHz / 2048.);
+        frame[1024] = -5.f;
+        scan.observe(frame, start + 1s);
+        QCOMPARE(scan.peak()->powerDb, -9.f);
+        scan.reset();
+        QVERIFY(!scan.peak() && scan.trace().isEmpty() && scan.envelope().isEmpty());
+        scan.observe(frame, start + 2s);
+        scan.observe(frame, start + 5s);
+        QCOMPARE(scan.state(), State::Locked);
+        QCOMPARE(scan.peak()->frequencyHz, kRadio.frequencyHz);
+        scan.stop();
+        QCOMPARE(scan.state(), State::Idle);
+        QVERIFY(!scan.peak());
+    }
+
     void autoTrigger()
     {
         using namespace std::chrono_literals;

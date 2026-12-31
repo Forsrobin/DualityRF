@@ -61,7 +61,7 @@ private:
 
     // Detail page.
     QLabel *m_detailTitle;
-    QLabel *m_detailSubtitle;
+    QLabel *m_recordingCount;
     QListWidget *m_recordings;
     QWidget *m_recordingBox; // info + delete + player, hidden until a selection
     QLabel *m_info;
