@@ -2,7 +2,9 @@
 
 #include "ui/Theme.h"
 
+#include <QGestureEvent>
 #include <QMouseEvent>
+#include <QPinchGesture>
 #include <QPainter>
 #include <QPainterPath>
 #include <QWheelEvent>
@@ -13,7 +15,7 @@
 namespace duality {
 
 namespace {
-constexpr int kScaleHeight = 18;
+const int kScaleHeight = Theme::px(18);
 
 QString formatHz(double hz)
 {
@@ -32,6 +34,8 @@ SpectrumWidget::SpectrumWidget(QWidget *parent)
     : QWidget(parent)
 {
     setMinimumHeight(120);
+    if (!Theme::kSpi)
+        grabGesture(Qt::PinchGesture);
     setAttribute(Qt::WA_OpaquePaintEvent);
 }
 
@@ -201,7 +205,7 @@ void SpectrumWidget::paintEvent(QPaintEvent *)
     if (w < 2 || h < 2)
         return;
 
-    p.setFont(Theme::mono(10));
+    p.setFont(Theme::mono(Theme::px(10)));
     p.setPen(QColor("#2b2b3c"));
     const float range = Theme::kMaxDb - Theme::kMinDb;
     for (int db = 0; db < range; db += 10) {
@@ -219,11 +223,11 @@ void SpectrumWidget::paintEvent(QPaintEvent *)
         drawTrace(p, m_peaks, Theme::tx);
 
     p.setPen(Theme::muted);
-    const int step = h < 100 ? 40 : 20;
+    const int step = h < Theme::px(100) ? 40 : 20;
     for (int db = 0; db < range; db += step) {
         const int y = qRound(db / range * (h - 1));
-        if (y + 11 < h)
-            p.drawText(5, y + 10, QStringLiteral("%1 dB").arg(-db));
+        if (y + Theme::px(11) < h)
+            p.drawText(5, y + Theme::px(10), QStringLiteral("%1 dB").arg(-db));
     }
     drawMarkers(p);
 
@@ -241,19 +245,38 @@ void SpectrumWidget::paintEvent(QPaintEvent *)
     }
 }
 
-void SpectrumWidget::wheelEvent(QWheelEvent *event)
+void SpectrumWidget::zoomAt(double factor, double previousX, double currentX)
 {
-    const double factor = event->angleDelta().y() > 0 ? 1.25 : 0.8;
-    const double mouseFrac =
-        visibleStart() + visibleWidth() * event->position().x() /
-                             std::max(1, width() - 1);
-    m_zoom *= factor;
-    m_zoom = std::clamp(m_zoom, 1.0, 64.0);
-    // Keep the frequency under the cursor stationary while zooming.
-    const double relX = event->position().x() / std::max(1, width() - 1);
-    m_viewCenter = mouseFrac - (relX - 0.5) / m_zoom;
+    // Keep the frequency under the fingers stable as the pinch centre moves.
+    const double pixels = std::max(1, width() - 1);
+    const double anchor = visibleStart() + visibleWidth() * previousX / pixels;
+    m_zoom = std::clamp(m_zoom * factor, 1.0, 64.0);
+    m_viewCenter = anchor - (currentX / pixels - .5) * visibleWidth();
     clampView();
     update();
+}
+
+bool SpectrumWidget::event(QEvent *event)
+{
+    if (event->type() == QEvent::Gesture) {
+        auto *gestures = static_cast<QGestureEvent *>(event);
+        auto *pinch = static_cast<QPinchGesture *>(gestures->gesture(Qt::PinchGesture));
+        if (pinch) {
+            m_dragX = -1;
+            if (pinch->state() == Qt::GestureUpdated)
+                zoomAt(pinch->scaleFactor(), mapFromGlobal(pinch->lastCenterPoint()).x(),
+                       mapFromGlobal(pinch->centerPoint()).x());
+            gestures->accept(pinch);
+            return true;
+        }
+    }
+    return QWidget::event(event);
+}
+
+void SpectrumWidget::wheelEvent(QWheelEvent *event)
+{
+    const double x = event->position().x();
+    zoomAt(event->angleDelta().y() > 0 ? 1.25 : 0.8, x, x);
 }
 
 void SpectrumWidget::mousePressEvent(QMouseEvent *event)

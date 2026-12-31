@@ -1,0 +1,4 @@
+# Waveshare 4.3inch DSI LCD rev 2.2 on Pi 5 CAM/DISP 0 (near Ethernet).
+# For CAM/DISP 1 remove the ",dsi0" parameter.
+dtoverlay=vc4-kms-v3d
+dtoverlay=vc4-kms-dsi-7inch,dsi0

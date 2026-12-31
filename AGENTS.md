@@ -1,8 +1,8 @@
 # Working on DualityRF
 
-DualityRF is an offline SDR console for a Raspberry Pi 5 with a 3.5-inch touch HAT. The 480 × 320 panel runs in **320 × 480 portrait**. The enclosure uses `rotate=180` and a matching Qt touch matrix. Keep these paired, with the fixed window size and kiosk flag intact.
+DualityRF is an offline SDR console for a Raspberry Pi 5. The default Waveshare 4.3″ DSI panel runs at **480 × 800 portrait** on CAM/DISP 0. Keep Qt EGLFS rotation and the inverse libinput matrix paired in `image/files/dualityrf-kiosk`. The 3.5″ SPI HAT still runs at **320 × 480** with `rotate=180` and its calibrated matrix. The kiosk chooses the profile. Use `DUALITYRF_DISPLAY=spi` on desktop to preview SPI. Keep both windows fixed size and preserve `--kiosk`.
 
-The Waveshare LCD (B) V2 uses `speed=16666667` for smooth updates with the observed interference peaks outside the 433.800 MHz ±40 kHz capture window. The tested fallback is `speed=12500000`. Keep the display line in `image/layer/dualityrf.d/for/rpi-boot-firmware/config.txt.d/30-rpi-display` and `image/verify.sh` in sync. See [the comparison procedure](docs/PI_IMAGE.md#display-clock-and-interference-test).
+The boot fragment `image/layer/dualityrf.d/for/rpi-boot-firmware/config.txt.d/30-rpi-display` selects `image/files/dualityrf-dsi.txt` or `dualityrf-spi.txt`. Keep `image/verify.sh` in sync. The Waveshare LCD (B) V2 SPI profile uses `speed=16666667` to keep observed peaks outside the 433.800 MHz ±40 kHz capture window. Its tested fallback is `speed=12500000`. See [the comparison procedure](docs/PI_IMAGE.md#display-clock-and-interference-test).
 
 ## Build and verify
 
@@ -16,11 +16,11 @@ cmake --preset release
 cmake --build --preset release --parallel 4
 ```
 
-- `tests/UiTest.cpp` uses Qt Test, temporary data and settings, offscreen Qt and `MainWindow(false)` to skip initial device discovery. Run this for navigation, layout, session, waterfall and analysis changes. Keep automated tests hardware-free. Exercise radio hardware only when explicitly requested.
+- `tests/UiTest.cpp` uses Qt Test, temporary data and settings, offscreen Qt and `MainWindow(false)` to skip initial device discovery. CTest exercises DSI and SPI separately, including navigation, touch gestures, numeric entry, session lists and plots. Keep automated tests hardware-free. Exercise radio hardware only when explicitly requested.
 - `./build/release/src/duality_rf` launches the application with device discovery. `--kiosk` requests fullscreen and always-on-top. `build.sh` is a separate local workflow using `build/src/duality_rf`. Check its options before using it on a configured Pi.
 - CMake builds static libraries under `src/`. List new files in the module's `CMakeLists.txt` and packaged assets in `src/resources.qrc`. `src/core/Version.h.in` gets the project version from the top-level CMake file. Node tooling is for commit checks and release automation.
 - Run `./scripts/build-pi-image.sh` to build an ARM64 image in `dist/pi/` with the CMake version and UTC completion time. Pushes to `main` run checks only. Release is manual from `main` and builds the commit selected at dispatch. The `pi-image` job in `.github/workflows/release.yml` runs in parallel with both Linux packages. Publishing requires all three builds and their checksums. Only the post-release version sync follows the latest `main`. See [the image guide](docs/PI_IMAGE.md) and [release guide](docs/RELEASE.md).
-- The Linux card picker is `scripts/flash_sd.py`. Use `--list` or `--dry-run` for read-only checks. Run `python3 -B -m unittest discover -s tests -p test_flash_sd.py` to exercise device selection, decompression and read-back verification with simulated disks.
+- The Linux card picker is `scripts/flash_sd.py`. Use `--list` or `--dry-run` for read-only checks. Run `python3 -B -m unittest discover -s tests -p 'test_*.py'` for simulated SD media, DSI rotation and SPI framebuffer selection.
 
 ## Where changes belong
 
@@ -50,7 +50,7 @@ cmake --build --preset release --parallel 4
 - Keep device access in the adapter and stream processing on workers. A single `RecordingAnalyzer` serializes offline comparisons and cache writes. Pass value snapshots to jobs, discard stale results and avoid retaining UI or session pointers in worker lambdas.
 - On Linux sessions default to `$XDG_DATA_HOME/duality-rf/Sessions` or `~/.local/share/duality-rf/Sessions`. IQ is interleaved cs16 by default. Preserve existing files and metadata compatibility. `QSettings` keys use `devices/`, `capture/` and `captureProg/`. Generate temporary IQ data for tests.
 - V2.2 uses the HackRF base for both Pocket and Stacked configurations. Keep the NOBIS cradle independently removable and the Geekworm board on the deck. Check the upright RTL-SDR Blog V3 bay against its 71 mm case and 92 mm overall length. Keep all reference hardware out of the printable STL and 3MF files.
-- The V3 fit study reuses the V2.2 radio base, cradle, M3 × 40 screw seats and side springs. It centres the Pi, turns the Geekworm 180°, shifts the receiver 20 mm left and supports the 4.3″ panel on four outer bosses. Keep V3 exports directly under `cad/`. This CAD variant has no kiosk profile yet. The shipped SPI setup stays at 320 × 480.
+- The V3 fit study reuses the V2.2 radio base, cradle, M3 × 40 screw seats and side springs. It centres the Pi, turns the Geekworm 180°, shifts the receiver 20 mm left and supports the 4.3″ panel on four outer bosses. Keep V3 exports directly under `cad/`. V3 uses the 480 × 800 DSI profile. Keep the 320 × 480 SPI profile available for V2.2.
 - The printed test strip confirmed Ø4.6 mm corner bores for Bolatus M3 × 6 × 5 inserts. Use `cad/legacy/fasteners.py` for the shared dimensions. The HackRF and Pi board standoffs use separate plastic screw pilots.
 - Keep the HackRF One r9 component side up, ANT toward the Pi USB end. The RTL-SDR Blog V3 USB stays up, with a compact SMA elbow exiting left. See `cad/legacy/layout.py` for connector and board coordinates. The r9 and r10 J4–J7 pitch is 67 × 112 mm. Preserve the printed base and cradle.
 - V2.2 plate B uses 27.5 mm posts and a matching V3 cage, with 0.5 mm nominal receiver headroom. The 55.8 × 84.4 mm guard is in A and F. E spacers are for the older 28 mm deck only. The seated LCD height and lateral offset are fit estimates. Update `cad/legacy/layout.py`, run `frame.validate` through the generator and refresh the fit drawing if measured dimensions change.

@@ -17,7 +17,7 @@ all data lives in local session directories.
 3. **Modular static libraries.** Each layer is a CMake target with explicit,
    one-directional dependencies. Lower layers never include Qt Widgets.
 4. **ARM portability.** CPU-based drawing works on the Pi. A circular
-   QImage holds at most 320 × 512 pixels of waterfall history. Narrow
+   QImage holds at most 480 × 512 pixels (320 × 512 on SPI) of waterfall history. Narrow
    peaks survive the reduction to display resolution.
 
 ## Module dependency diagram
@@ -227,7 +227,7 @@ See [STORAGE.md](STORAGE.md).
 
 ## UI
 
-[UI.md](UI.md) covers the 320 × 480 interface. `MainWindow` owns the device
+[UI.md](UI.md) covers the 480 × 800 and 320 × 480 layouts. `MainWindow` owns the device
 manager, session store, pipelines and offline analyzer. Its
 `setupNavigation` registers the launcher, splash and program screens in a
 `QStackedWidget`. `wireCapture`, `wireSessions` and `wireStandalonePrograms`

@@ -2,7 +2,7 @@ device:
   layer: rpi5
   hostname: dualityrf
   user1: duality
-  user1groups: video,input,plugdev
+  user1groups: video,render,input,plugdev
   user1sudo: none
 
 image:

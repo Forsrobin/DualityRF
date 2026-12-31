@@ -1,6 +1,7 @@
 #include "ui/programs/BeaconProgram.h"
 
 #include "ui/components/HazardButton.h"
+#include "ui/components/TouchDialogs.h"
 #include "ui/panels/ProgramLayout.h"
 #include "ui/widgets/SpectrumWidget.h"
 #include "ui/widgets/WaterfallWidget.h"
@@ -9,6 +10,8 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QHBoxLayout>
+#include <QPushButton>
 #include <QLineEdit>
 #include <QSpinBox>
 
@@ -88,7 +91,14 @@ BeaconProgram::BeaconProgram(QWidget *parent)
 
   auto *form = new QFormLayout(m_controls);
   form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-  form->addRow(tr("Message"), m_message);
+  auto *messageRow = new QHBoxLayout;
+  auto *edit = new QPushButton(tr("EDIT"), m_controls);
+  edit->setAccessibleName(tr("Edit Morse message"));
+  connect(edit, &QPushButton::clicked, this,
+          [this] { TouchDialogs::editMorseMessage(m_message); });
+  messageRow->addWidget(m_message, 1);
+  messageRow->addWidget(edit);
+  form->addRow(tr("Message"), messageRow);
   form->addRow(tr("Preset"), m_preset);
   form->addRow(tr("Frequency"), m_frequency);
   form->addRow(tr("Sample rate"), m_sampleRate);

@@ -10,7 +10,7 @@ HazardButton::HazardButton(QWidget *parent) : QPushButton(parent)
 {
     setCheckable(true);
     setCursor(Qt::PointingHandCursor);
-    setFixedHeight(36);
+    setFixedHeight(Theme::px(36));
 }
 
 void HazardButton::setAlwaysHazard(bool on)
@@ -32,7 +32,7 @@ void HazardButton::paintEvent(QPaintEvent *event)
     Art::stripes(p, {0, 0, wing, height()}, Theme::base);
     Art::stripes(p, {width() - wing, 0, wing, height()}, Theme::base);
     p.setPen(Theme::base);
-    p.setFont(Theme::display(15));
+    p.setFont(Theme::display(Theme::px(15)));
     p.drawText(rect(), Qt::AlignCenter, text());
 }
 

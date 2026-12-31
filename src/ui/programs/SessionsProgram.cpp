@@ -20,6 +20,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSize>
+#include <QScroller>
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
@@ -56,7 +57,7 @@ public:
         const int room = opt.rect.width() - 26;
         if (room - fm.horizontalAdvance(details) < 42)
             details = details.simplified();
-        const int width = std::min(72, room - fm.horizontalAdvance(details));
+        const int width = std::min(Theme::px(72), room - fm.horizontalAdvance(details));
         if (width < 12) {
             QStyledItemDelegate::paint(p, option, index);
             return;
@@ -71,7 +72,7 @@ public:
             const auto start = i * peaks.size() / width;
             const auto end = std::max(start + 1, (i + 1) * peaks.size() / width);
             const float peak = *std::max_element(peaks.cbegin() + start, peaks.cbegin() + end);
-            const int h = qRound(12 * peak);
+            const int h = qRound(Theme::px(12) * peak);
             p->fillRect(x + i, y - h, 1, 2 * h + 1,
                         i % 2 ? Theme::rx : Theme::faded(Theme::rx, 68));
         }
@@ -207,10 +208,14 @@ SessionsProgram::SessionsProgram(SessionStore *store, RecordingAnalyzer *analyze
     m_recordings->setItemDelegate(new RecordingDelegate(m_recordings));
     m_recordings->setWordWrap(true);
     m_recordings->setCursor(Qt::PointingHandCursor);
-    m_recordings->setMaximumHeight(140);
+    // Three complete finger-sized rows plus the frame. Keep the SPI pane compact.
+    m_recordings->ensurePolished();
+    const int rowHeight = 2 * m_recordings->fontMetrics().height() + Theme::px(16);
+    m_recordings->setFixedHeight(Theme::kSpi ? 140 : 3 * rowHeight + 2);
     m_recordings->setAlternatingRowColors(true);
     m_recordings->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_recordings->setVerticalScrollMode(QAbstractItemView::ScrollPerItem);
+    m_recordings->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    QScroller::grabGesture(m_recordings->viewport(), QScroller::TouchGesture);
     connect(m_recordings->verticalScrollBar(), &QScrollBar::valueChanged,
             this, &SessionsProgram::requestVisibleWaveforms);
     connect(m_analyzer, &RecordingAnalyzer::waveformReady, this,
@@ -313,7 +318,7 @@ void SessionsProgram::rebuildDetail()
         auto *item = new QListWidgetItem(text, m_recordings);
         item->setData(kRecRole, i);
         const int lineH = m_recordings->fontMetrics().height();
-        item->setSizeHint(QSize(0, lineH * 2 + 16));
+        item->setSizeHint(QSize(0, lineH * 2 + Theme::px(16)));
     }
     if (recordings.isEmpty()) {
         auto *empty =
@@ -339,9 +344,11 @@ void SessionsProgram::requestVisibleWaveforms()
         return;
     // Include a partially visible row. An empty vector marks a pending or
     // unavailable preview so scrolling never queues a second read for it.
-    const int first = m_recordings->verticalScrollBar()->value();
-    const int rows = 1 + m_recordings->maximumHeight() / m_recordings->item(0)->sizeHint().height();
-    for (int row = first; row < std::min(first + rows, m_recordings->count()); ++row) {
+    const int rowHeight = m_recordings->item(0)->sizeHint().height();
+    const int offset = m_recordings->verticalScrollBar()->value();
+    const int viewport = m_recordings->height() - 2 * m_recordings->frameWidth();
+    const int end = (offset + viewport + rowHeight - 1) / rowHeight;
+    for (int row = offset / rowHeight; row < std::min(end, m_recordings->count()); ++row) {
         auto *item = m_recordings->item(row);
         if (!item->data(kWaveformRole).isValid()) {
             item->setData(kWaveformRole, QVariant::fromValue(QVector<float>{}));

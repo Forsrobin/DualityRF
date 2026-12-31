@@ -1,16 +1,34 @@
 # DualityRF on the Pi touchscreen
 
-![Startup, home and a comparison using the sample recording](preview/interface.png)
+| Launcher | Capture | Numeric entry |
+| --- | --- | --- |
+| [![Home on DSI](preview/dsi-home.png)](preview/dsi-home.png) | [![Capture on DSI](preview/dsi-capture.png)](preview/dsi-capture.png) | [![Editing frequency on DSI](preview/dsi-keypad.png)](preview/dsi-keypad.png) |
 
-[Watch the boot sequence](preview/boot.mp4) or [view all 12 program screens](preview/programs.png). These captures use the native 320 × 480 layout and bundled fonts. The comparison uses the same sample recording in both slots.
+These are native 480 × 800 offscreen captures. The [earlier SPI previews](preview/interface.png),
+[boot sequence](preview/boot.mp4) and [program gallery](preview/programs.png) show the compact layout.
 
 ## Display and navigation
 
-The 3.5-inch 480 × 320 HAT runs in portrait. `Theme::kDisplayWidth` and `Theme::kDisplayHeight` fix the Qt window at **320 × 480**. Apply rotation on the Pi as usual. `--kiosk` requests fullscreen and always-on-top. Display setup and autostart are independent of Qt animation.
+The default profile is **480 × 800 portrait** for the 4.3″ Waveshare DSI panel.
+The [Pi launcher](PI_IMAGE.md#display-and-touch) rotates the 800 × 480 surface
+and pairs it with the matching touch transform. The SPI profile remains **320 × 480**.
+Both use a fixed-size Qt window. `--kiosk` requests fullscreen and always-on-top.
+
+Run `./build/release/src/duality_rf` for the desktop DSI layout or
+`DUALITYRF_DISPLAY=spi ./build/release/src/duality_rf` for the compact version.
+For a hardware-free preview, use an existing empty directory for `DUALITYRF_PREVIEW_DIR`
+and run the offscreen test executable after a debug build.
+
+```sh
+DUALITYRF_PREVIEW_DIR="$(mktemp -d)"
+export DUALITYRF_PREVIEW_DIR
+QT_QPA_PLATFORM=offscreen ./build/debug/duality_tests
+echo "$DUALITYRF_PREVIEW_DIR"
+```
 
 `MainWindow` owns the root `QStackedWidget`. `SplashPage` reveals the radio tower, expanding waves, stencilled wordmark and progress segments over 1.9 seconds. This is a timed animation. Device discovery runs independently and can finish later. The splash is released after the switch to `HomePage`.
 
-The launcher has two device selectors, a three-column grid of twelve program keys and a footer with local time, version and Exit. Each program sits inside a `ProgramScreen` with a 40 px header, back key, title, optional help and device selectors. The status bar appears on program pages. Opening DEVICES through a selector or SESSIONS through a session row preserves the calling page for Back.
+The launcher has two device selectors, a three-column grid of twelve program keys and a footer with local time, version and Exit. Each program sits inside a `ProgramScreen` with a 60 px header (40 px on SPI), back key, title, optional help and device selectors. The status bar appears on program pages. Opening DEVICES through a selector or SESSIONS through a session row preserves the calling page for Back.
 
 | Screen | Main components |
 | --- | --- |
@@ -65,19 +83,21 @@ The purple twilight skyline, weathered mast illustration and cut lettering live 
 | TX | `#ff795e` | Transmitter, destructive actions and warnings |
 | Scope | `#0b0c14` | Plot field and list background |
 
-Use `Theme::setRole` for standard widgets and the same tokens in custom painters. Keep labels and state indicators legible independently of color. The keypad uses `DEL` and `OK` so it works without extra system symbol fonts.
+Use `Theme::setRole` for standard widgets and the same tokens in custom painters. Keep labels and state indicators legible independently of color. The DSI profile uses 17 px body type and gives standard inputs a 48 px touch target.
 
 ## Touch and motion
 
 - Form pages use `ProgramLayout::scroll` for vertical touch scrolling. Pass `wrapInScrollArea = false` for panels with a scrolling viewport of their own.
 - `Motion::switchPage` grabs the outgoing frame and switches immediately. A 160 ms slide and fade covers the change, absorbing taps while the new page is obscured. Leave handlers run during the switch so stop actions never wait on animation.
-- `NumpadOverlay` is shared by the window's numeric fields. It slides up from the bottom. Keep the active field visible and verify both acceptance and dismissal when changing layouts.
-- `TouchDialogs` keeps file selection and deletion prompts 300 px wide. The IQ picker loads folders asynchronously. **All files** includes hidden folders such as `~/.local`. Deletion prompts default to Cancel.
+- Tap the value in a numeric field to open `NumpadOverlay` above or below the field. The first digit replaces the old value. Use `DEL` to edit the existing digits or `C` to clear. The pad shows the permitted range for invalid values. **OK** or Enter applies the draft. **Cancel**, Escape or a tap outside discards it. The side arrows step directly. Negative-only ranges add the minus sign automatically.
+- In **Morse**, tap **Edit** for the [touch keyboard](preview/morse-keyboard.png). The original text stays intact until you confirm. A physical keyboard still works in the message field.
+- On DSI, pinch the spectrum to zoom around the frequency between your fingers. Drag to pan and double-tap to reset. Mouse wheel zoom and double-click reset remain available.
+- `TouchDialogs` keeps file selection and deletion prompts 448 px wide on DSI and 300 px wide on SPI. The IQ picker loads folders asynchronously. **All files** includes hidden folders such as `~/.local`. Deletion prompts default to Cancel.
 - Keep idle work small. The launcher's clock stops offscreen. Draw static artwork once and animate only the changing parts. Avoid sleeps and nested event loops for transitions.
 
 ## Plots and responsiveness
 
-`SpectrumWidget` takes the strongest bin in each horizontal pixel when compressing a trace. A separate frequency strip keeps labels clear of the waveform. `WaterfallWidget` uses the same peak-preserving reduction and a 256-entry color lookup table. A circular RGB32 image of at most 320 × 512 pixels uses 640 KiB per populated history. Painting the newest row at the top takes at most two image draws.
+`SpectrumWidget` takes the strongest bin in each horizontal pixel when compressing a trace. A separate frequency strip keeps labels clear of the waveform. `WaterfallWidget` uses the same peak-preserving reduction and a 256-entry color lookup table. A circular RGB32 image of at most 480 × 512 pixels uses 960 KiB per populated DSI history (640 KiB on SPI). Painting the newest row at the top takes at most two image draws.
 
 `RecordingAnalyzer` does file reads, averaging, cache work and offline waterfall generation on a worker. Changing selection or leaving Debug invalidates earlier comparison results. `SessionList` refreshes when visible so hidden copies skip redundant metadata reads.
 
@@ -87,5 +107,5 @@ Inside a session, the teal waveform shows peak I/Q magnitude over time, scaled t
 
 1. Implement a `QWidget` in `src/ui/programs/` and list it in `src/ui/CMakeLists.txt`. Reuse panels and keep hardware operations outside widgets.
 2. Add a glyph to `components/Artwork.*` and register the program in `MainWindow::setupNavigation` through `addProgram`. Use the returned `ProgramScreen *` for help or lifecycle handling.
-3. Wire signals and any leave handlers in `MainWindow`. Keep the launcher usable at 320 × 480 if the grid gains another row.
+3. Wire signals and any leave handlers in `MainWindow`. Check the launcher at both 480 × 800 and 320 × 480 if the grid gains another row.
 4. Update `tests/UiTest.cpp` and run the [offscreen suite](../AGENTS.md). Check the launcher, long device labels, form widths, keypad, empty data, back navigation and stopped states. Verify touch and animation timing on the Pi when available.

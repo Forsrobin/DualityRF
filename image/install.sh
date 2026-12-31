@@ -10,7 +10,7 @@ install -Dm644 -t "$root/etc/systemd/system" dualityrf.service dualityrf-grow.se
 install -Dm644 dualityrf.conf "$root/etc/modprobe.d/dualityrf.conf"
 install -Dm644 70-dualityrf.rules "$root/etc/udev/rules.d/70-dualityrf.rules"
 install -Dm644 /opt/waveshare35b-v2.dtbo "$root/boot/firmware/overlays/waveshare35b-v2.dtbo"
-install -Dm644 dualityrf.env "$root/boot/firmware/dualityrf.env"
+install -Dm644 -t "$root/boot/firmware" dualityrf.env dualityrf-dsi.txt dualityrf-spi.txt
 ln -sf /dev/null "$root/etc/systemd/system/getty@tty1.service"
 ln -sf /dev/null "$root/etc/systemd/system/systemd-networkd-wait-online.service"
 
@@ -18,6 +18,8 @@ ln -sf /dev/null "$root/etc/systemd/system/systemd-networkd-wait-online.service"
 file "$root/usr/local/bin/duality_rf" | grep -F 'ARM aarch64'
 lib=/usr/lib/aarch64-linux-gnu
 for name in /usr/local/bin/duality_rf "$lib/qt6/plugins/platforms/libqlinuxfb.so" \
+    "$lib/qt6/plugins/platforms/libqeglfs.so" \
+    "$lib/qt6/plugins/egldeviceintegrations/libqeglfs-kms-integration.so" \
     "$lib/SoapySDR/modules0.8/libHackRFSupport.so" "$lib/SoapySDR/modules0.8/librtlsdrSupport.so"; do
     chroot "$root" /lib/ld-linux-aarch64.so.1 --list "$name" >/dev/null
 done

@@ -252,15 +252,16 @@ QPixmap landscape(bool portrait)
     const int h = portrait ? 300 : 82;
     const int ground = h - (portrait ? 38 : 8);
     const int x = portrait ? 160 : 251;
-    QPixmap image(320, h);
+    QPixmap image(Theme::kDisplayWidth, Theme::px(h));
     QPainter p(&image);
+    p.setWindow(0, 0, 320, h);
     QRandomGenerator rng(158);
     QLinearGradient sky(0, 0, 0, h);
     sky.setColorAt(0, QColor(portrait ? "#342158" : "#9254df"));
     sky.setColorAt(.38, QColor(portrait ? "#8342d3" : "#b57bff"));
     sky.setColorAt(.65, Theme::accent);
     sky.setColorAt(1, QColor("#f1ccff"));
-    p.fillRect(image.rect(), sky);
+    p.fillRect(p.window(), sky);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
     p.setBrush(QColor("#f6e8ff"));
@@ -324,6 +325,7 @@ QPixmap banner()
 {
     auto image = landscape(false);
     QPainter p(&image);
+    p.setWindow(0, 0, 320, 82);
     wordmark(p, {12, 14, 171, 29}, Theme::base);
     p.setPen(Theme::base);
     QFont label = Theme::display(11);

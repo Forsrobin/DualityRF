@@ -33,8 +33,18 @@ void apply(QApplication &app);
 void setRole(QWidget *widget, const char *role);
 
 QRgb spectrumColor(float t);
-inline constexpr int kDisplayWidth = 320;
-inline constexpr int kDisplayHeight = 480;
+
+// Pick the physical panel once, before creating any widgets. All layout and
+// painting stays in native pixels, including the FFT and waterfall samplers.
+inline const bool kSpi = qEnvironmentVariable("DUALITYRF_DISPLAY") == QLatin1String("spi");
+inline const int kDisplayWidth = kSpi ? 320 : 480;
+inline const int kDisplayHeight = kSpi ? 480 : 800;
+inline const int kDialogWidth = kSpi ? 300 : 448;
+inline const int kDialogHeight = kSpi ? 440 : 736;
+
+// 320-unit artwork and icons share the same aspect ratio on both panels.
+inline int px(int units) { return kSpi ? units : (3 * units + 1) / 2; }
+
 inline constexpr float kMinDb = -110.0f;
 inline constexpr float kMaxDb = 0.0f;
 

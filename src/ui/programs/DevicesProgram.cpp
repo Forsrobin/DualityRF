@@ -170,7 +170,7 @@ void DevicesProgram::populate(QVBoxLayout *layout, QButtonGroup *group,
         b->setObjectName(QStringLiteral("deviceRow"));
         Theme::setRole(b, group == m_rxGroup ? "rx" : "tx");
         b->setToolTip(text);
-        b->setText(QFontMetrics(Theme::display(14)).elidedText(text, Qt::ElideMiddle, 234));
+        b->setText(QFontMetrics(Theme::display(Theme::px(14))).elidedText(text, Qt::ElideMiddle, Theme::px(234)));
         b->setCheckable(true);
         b->setCursor(Qt::PointingHandCursor);
         group->addButton(b, id);

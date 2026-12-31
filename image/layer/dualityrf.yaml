@@ -10,6 +10,9 @@ mmdebstrap:
   packages:
     - libqt6widgets6
     - qt6-qpa-plugins
+    - libqt6opengl6
+    - libegl-mesa0
+    - libgl1-mesa-dri
     - libfftw3-single3
     - libsoapysdr0.8
     - soapysdr-module-hackrf

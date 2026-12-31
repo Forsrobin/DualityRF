@@ -18,8 +18,14 @@ for part, source in [(boot, "boot.vfat"), (root, "root.ext4")]:
 '
 id=$(sfdisk --disk-id "$disk")
 id=${id#0x}
-mtype -i boot.vfat ::config.txt | grep -Fx 'dtoverlay=waveshare35b-v2,rotate=180,speed=16666667'
-mtype -i boot.vfat ::dualityrf.env | cmp - /opt/duality/files/dualityrf.env
+mtype -i boot.vfat ::config.txt | grep -Fx 'include dualityrf-dsi.txt'
+for profile in dualityrf.env dualityrf-dsi.txt dualityrf-spi.txt; do
+    mtype -i boot.vfat "::$profile" | cmp - "/opt/duality/files/$profile"
+done
+mtype -i boot.vfat ::dualityrf-dsi.txt | grep -Fx 'dtoverlay=vc4-kms-dsi-7inch,dsi0'
+mtype -i boot.vfat ::dualityrf-spi.txt | grep -Fx 'dtoverlay=waveshare35b-v2,rotate=180,speed=16666667'
+mdir -i boot.vfat ::overlays/vc4-kms-v3d.dtbo
+mdir -i boot.vfat ::overlays/vc4-kms-dsi-7inch.dtbo
 mtype -i boot.vfat ::cmdline.txt | grep -iF "root=PARTUUID=$id-02"
 mdir -i boot.vfat ::overlays/waveshare35b-v2.dtbo
 mdir -i boot.vfat ::bcm2712-rpi-5-b.dtb

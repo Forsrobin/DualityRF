@@ -11,7 +11,7 @@
 namespace duality {
 
 SplashPage::SplashPage(QWidget *parent)
-    : QWidget(parent), m_scene(Art::landscape(true)), m_wordmark(260, 45)
+    : QWidget(parent), m_scene(Art::landscape(true)), m_wordmark(Theme::px(260), Theme::px(45))
 {
     m_wordmark.fill(Qt::transparent);
     QPainter painter(&m_wordmark);
@@ -43,7 +43,10 @@ void SplashPage::paintEvent(QPaintEvent *)
     p.fillRect(rect(), Theme::base);
     p.save();
     p.setOpacity(reveal);
-    p.drawPixmap(0, qRound((1 - reveal) * 44), m_scene);
+    const int slide = qRound((1 - reveal) * Theme::px(44));
+    p.drawPixmap(0, slide, m_scene);
+    p.translate(0, slide);
+    p.scale(width() / 320., width() / 320.);
     p.setRenderHint(QPainter::Antialiasing);
     // Expanding radio waves from the mast tip, with no synthetic signal data.
     for (int i = 0; i < 4; ++i) {
@@ -53,7 +56,7 @@ void SplashPage::paintEvent(QPaintEvent *)
         const double radius = 6 + 145 * phase;
         p.setOpacity((1 - phase) * reveal);
         p.setPen(QPen(Theme::paper, 3.5 - 2 * phase));
-        const QRectF ring(160 - radius, 66 - radius + (1 - reveal) * 44, radius * 2, radius * 2);
+        const QRectF ring(160 - radius, 66 - radius, radius * 2, radius * 2);
         for (int angle : {-35, 145})
             p.drawArc(ring, angle * 16, 70 * 16);
     }
@@ -62,18 +65,21 @@ void SplashPage::paintEvent(QPaintEvent *)
     const double type = qBound(0., (t - .1) * 4, 1.);
     p.save();
     p.setOpacity(type);
-    p.translate(0, (1 - type) * 12);
-    p.drawPixmap(30, 302, m_wordmark);
-    QFont label = Theme::display(13);
-    label.setLetterSpacing(QFont::AbsoluteSpacing, 3);
+    const int titleY = m_scene.height() + (Theme::kSpi ? 2 : 32);
+    p.translate(0, (1 - type) * Theme::px(12));
+    p.drawPixmap(Theme::px(30), titleY, m_wordmark);
+    QFont label = Theme::display(Theme::px(13));
+    label.setLetterSpacing(QFont::AbsoluteSpacing, Theme::px(3));
     p.setFont(label);
     p.setPen(Theme::paper);
-    p.drawText(QRect(0, 357, width(), 23), Qt::AlignCenter, tr("SDR TERMINAL"));
+    p.drawText(QRect(0, titleY + Theme::px(55), width(), Theme::px(23)), Qt::AlignCenter, tr("SDR TERMINAL"));
     p.restore();
 
     // Animation timeline only. Device discovery finishes independently.
     const double progress = std::min(1., t / .92);
     p.setPen(Theme::muted);
+    p.translate(0, height() - Theme::px(480));
+    p.scale(width() / 320., width() / 320.);
     p.setFont(Theme::mono(11));
     p.drawText(30, 425, progress < 1 ? tr("INITIALIZING") : tr("OPENING CONSOLE"));
     p.drawText(QRect(160, 410, 130, 20), Qt::AlignRight | Qt::AlignVCenter,

@@ -15,12 +15,13 @@
 namespace duality {
 
 ProgramInfo::ProgramInfo(QWidget *parent) : QToolButton(parent) {
-  setIcon(Art::icon(Art::Glyph::About, 18, Theme::accent));
-  setIconSize(QSize(18, 18));
+  setIcon(Art::icon(Art::Glyph::About, Theme::px(18), Theme::accent));
+  setIconSize(QSize(Theme::px(18), Theme::px(18)));
   setCursor(Qt::PointingHandCursor);
   setToolTip(tr("About this program"));
   setAccessibleName(toolTip());
-  setFixedSize(30, 30);
+  const int side = Theme::kSpi ? 30 : 48;
+  setFixedSize(side, side);
   hide();
   connect(this, &QToolButton::clicked, this, &ProgramInfo::openDialog);
 }
@@ -35,12 +36,12 @@ void ProgramInfo::openDialog() {
   if (m_body.isEmpty())
     return;
 
-  // Frameless modal sized to sit inside the fixed 320x480 popout, centered on
+  // Frameless modal sized to sit inside the fixed portrait popout, centered on
   // the window. The global stylesheet already themes the scroll area/bars.
   QDialog dlg(window());
   dlg.setModal(true);
   dlg.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
-  dlg.setFixedSize(300, 440);
+  dlg.setFixedSize(Theme::kDialogWidth, Theme::kDialogHeight);
   dlg.setObjectName(QStringLiteral("programHelp"));
 
   auto *root = new QVBoxLayout(&dlg);
@@ -49,7 +50,7 @@ void ProgramInfo::openDialog() {
 
   auto *header = new QWidget(&dlg);
   header->setObjectName(QStringLiteral("infoHeader"));
-  header->setFixedHeight(42);
+  header->setFixedHeight(Theme::px(42));
   auto *headerRow = new QHBoxLayout(header);
   headerRow->setContentsMargins(8, 2, 4, 2);
   auto *heading = new QLabel(m_title, header);
@@ -59,7 +60,7 @@ void ProgramInfo::openDialog() {
   close->setText(QStringLiteral("×"));
   close->setCursor(Qt::PointingHandCursor);
   close->setAccessibleName(tr("Close"));
-  close->setFixedSize(34, 32);
+  close->setFixedSize(Theme::px(34), Theme::px(32));
   connect(close, &QToolButton::clicked, &dlg, &QDialog::accept);
   headerRow->addWidget(close);
   root->addWidget(header);
