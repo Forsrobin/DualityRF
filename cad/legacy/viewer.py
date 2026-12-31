@@ -34,6 +34,8 @@ def encode(data):
 
 
 html = (root / "viewer.template").read_text()
+if manifest.get("variant") == "V3":
+    html = html.replace("V2.2", "V3 · 4.3″ DSI")
 html = html.replace("__ITEMS__", json.dumps(rows)).replace(
     "__EXPLODE__", json.dumps(manifest["views"]["Exploded"])
 )

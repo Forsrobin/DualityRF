@@ -59,7 +59,7 @@ sd_window = [(sd_x + x, -22.5 + y) for x, y in _sd_half] + [
     (sd_x - x, -22.5 + y) for x, y in reversed(_sd_half)
 ]
 
-# Waveshare 3.5inch RPi LCD (B) V2. See cad/README.md for the two drawings.
+# Waveshare 3.5inch RPi LCD (B) V2. See cad/legacy/README.md for the two drawings.
 # The HAT PCB is wider than the display. The guard follows the backlight rim.
 hat_w, hat_l = 56.21, 85.06
 rim_w, rim_l = 54.50, 83.00

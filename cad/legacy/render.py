@@ -20,6 +20,7 @@ dest.mkdir(exist_ok=True, parents=True)
 base_path = Path(__file__).parent
 screen = base_path / "refs" / "screen.png"
 views = manifest["views"]
+dsi = manifest.get("variant") == "V3"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
 sc.unit_settings.system = "METRIC"
@@ -217,7 +218,7 @@ def unit(name, offsets, pos=(0, 0, 0), angle=31, animate=False, hidebolts=False)
             "c4cbd0",
             parents["Battery"],
         )
-    if "Power" in parents:
+    if "Power" in parents and not dsi:
         text3("5V  5A", (7, -46, 70.78), 1.38, "ede7d6", parents["Power"])
     return root, parents
 
@@ -267,7 +268,7 @@ def annotations(cam):
         bar.visible_shadow = False
 
     note("DUALITY RF", -167, 244, 16, "bf88ff", 2.0)
-    note("2.2   /   ASSEMBLY", -44, 244, 7.3, "eaece5")
+    note(("3.0" if dsi else "2.2") + "   /   ASSEMBLY", -44, 244, 7.3, "eaece5")
     rule(-167, 229, 166, 0.55, "7c8c95")
     rows = [
         (
@@ -300,6 +301,12 @@ def annotations(cam):
             "Four M3 screws from below",
         ),
     ]
+    if dsi:
+        rows[:3] = [
+            (191, "03", "Display guard", "Recessed M3 x 40 seats", "Switch access below fan grille"),
+            (98, "", "Waveshare DSI", "4.3-inch IPS · 480 x 800", "Four outer M2.5 bosses"),
+            (7, "02", "Compute deck", "Pi 5 and turned power board", "RTL-SDR on left rail"),
+        ]
     for y, num, title, line1, line2 in rows:
         tone = ACCENT if num != "04" else "6fdcc3"
         tag = "PART   " + num if num else "LCD"
@@ -317,7 +324,7 @@ def annotations(cam):
 
 if mode == "Guide":
     stack = {k: v for k, v in views["Exploded"].items() if k not in ("Upper", "Side")}
-    root, groups = unit("Assembly", stack, (80, 0, 2.2), 32)
+    root, groups = unit("Assembly", stack, (91 if dsi else 80, 0, 2.2), 32)
     cam = camera(1880, 2710, 544, 26, (0, 0, 223))
     lights(157)
     light((-265, -72, 91), 1130000, 230, (0.86, 0.91, 1.0), 98)
@@ -335,7 +342,17 @@ elif mode == "Display":
     # Look along the bezel at the seated glass. Remove the external whips.
     handheld = {k: v for k, v in views["Pocket"].items() if k not in ("Upper", "Side")}
     unit("Display fit", handheld, (0, 0, 0.08), 26)
-    camera(1760, 1270, 124, 38, (-5, 24, 46))
+    if dsi:
+        camera(1820, 1780, 214, 57, (-6, -2, 31))
+    else:
+        camera(1760, 1270, 124, 38, (-5, 24, 46))
+    lights()
+elif mode == "DSI":
+    # Show the flat assembly and the exposed deck at an identical scale.
+    deck = dict.fromkeys(["Deck", "Pi", "RTL", "Power", "Elbow", "Ribbon"], -49.6)
+    unit("Flex path", deck, (-68, 0, 0.1), 8)
+    unit("Seated display", dict(deck, LCD=-49.6, Guard=-49.6), (83, 0, 0.1), 8)
+    camera(2460, 1500, 310, 63, (0, 0, 17))
     lights()
 elif mode == "Card":
     # Turn over the loaded deck. Show the card halfway out of its socket.
@@ -432,19 +449,20 @@ elif mode == "Layers":
     unit("01  Short chassis", {"Base": -31.6, "HackRF": -31.6}, (-170, 0, 0.1), 15)
     unit(
         "02  Compute",
-        dict.fromkeys(["Deck", "Pi", "RTL", "Power", "Elbow"], -49.6),
-        (-55, 0, 0.1),
+        dict.fromkeys(["Deck", "Pi", "RTL", "Power", "Elbow", "Ribbon"], -49.6),
+        (-59 if dsi else -55, 0, 0.1),
         15,
     )
-    unit("03  Screen", {"Guard": -59.7, "LCD": -59.7}, (58, 0, 0.1), 15, hidebolts=True)
+    unit("03  Screen", dict.fromkeys(["Guard", "LCD"], -52.8 if dsi else -59.7),
+         (78 if dsi else 58, 0, 0.1), 15, hidebolts=True)
     unit(
         "04  Battery",
         dict.fromkeys(["Cradle", "Battery"], 0),
-        (170, 0, 0.1),
+        (191 if dsi else 170, 0, 0.1),
         15,
         hidebolts=True,
     )
-    camera(2880, 1200, 492, 57, (0, 0, 12))
+    camera(2880, 1200, 528 if dsi else 492, 57, (10 if dsi else 0, 0, 12))
     lights()
 elif mode == "Radios":
     unit("HackRF", {"HackRF": -manifest["seat"] + 3.1}, (-32, 0, 0), 17)
@@ -459,7 +477,8 @@ elif mode == "Radios":
     camera(1720, 1520, 191, 57, (0, 0, 7))
     lights()
 elif mode == "Exploded":
-    root, groups = unit("DualityRF V2.2", views["Stacked"], (0, 0, 2.2), -29, True)
+    root, groups = unit("DualityRF V3" if dsi else "DualityRF V2.2",
+                        views["Stacked"], (0, 0, 2.2), -29, True)
     cam = camera(1770, 2370, 547, 26, (-33, 0, 223))
     # Keep a close view in the folded position.
     cam.keyframe_insert(data_path="location", frame=100)
