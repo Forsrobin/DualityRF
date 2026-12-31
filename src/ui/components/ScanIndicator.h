@@ -10,7 +10,8 @@ namespace duality {
 class ScanIndicator : public QWidget {
 public:
     explicit ScanIndicator(QWidget *parent = nullptr);
-    void setScanning(bool on);
+    enum class State { Empty, Scanning, Ready };
+    void setState(State state);
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -20,7 +21,7 @@ protected:
 private:
     QTimer *m_timer;
     QElapsedTimer m_elapsed;
-    bool m_scanning = false;
+    State m_state = State::Ready;
 };
 
 } // namespace duality

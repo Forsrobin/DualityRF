@@ -251,14 +251,16 @@ See [STORAGE.md](STORAGE.md).
 
 [UI.md](UI.md) covers the 480 × 800 and 320 × 480 layouts. `MainWindow` owns the device
 manager, session store, pipelines and offline analyzer. Its
-`setupNavigation` registers the launcher, splash and program screens in a
-`QStackedWidget`. `wireCapture`, `wireSessions` and `wireStandalonePrograms`
+`setupNavigation` registers the launcher, splash, Settings and program screens
+in a `QStackedWidget`. `addScreen` sets up the shared header and Back destination.
+`addProgram` also adds a launcher tile. The footer opens `SettingsPage` for
+Sessions, Debug and About. `wireCapture`, `wireSessions` and `wireStandalonePrograms`
 connect the controls to application services. Screen pointers preserve
 navigation and leave handlers when the launcher order changes.
 
 | Under `src/ui/` | Responsibility |
 | --- | --- |
-| `Theme`, `SplashPage`, `HomePage`, `ProgramScreen` | Theme, startup, launcher and shared header |
+| `Theme`, `SplashPage`, `HomePage`, `SettingsPage`, `ProgramScreen` | Theme, startup, launcher, Settings and shared header |
 | `components/` | Artwork, motion, device selectors, keypad, notices and buttons |
 | `widgets/` | Live and offline spectrum and waterfall rendering |
 | `panels/` | Shared program layouts, capture and playback forms, session list and visualization tabs |

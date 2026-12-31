@@ -2,6 +2,7 @@
 
 #include "ui/HomePage.h"
 #include "ui/ProgramScreen.h"
+#include "ui/SettingsPage.h"
 #include "ui/SplashPage.h"
 #include "ui/Theme.h"
 #include "ui/components/Motion.h"
@@ -24,7 +25,6 @@
 #include "ui/programs/LookingProgram.h"
 #include "ui/programs/RepeaterProgram.h"
 #include "ui/programs/RemoteProgram.h"
-#include "ui/programs/SentryProgram.h"
 #include "ui/programs/SessionsProgram.h"
 #include "ui/widgets/SpectrumWidget.h"
 #include "ui/widgets/WaterfallWidget.h"
@@ -39,8 +39,7 @@
 #include <QTimer>
 #include <QWidget>
 
-#include <algorithm>
-#include <limits>
+#include <utility>
 
 namespace duality {
 
@@ -55,7 +54,6 @@ constexpr double kReplayTxGainDb = 38.0;
 MainWindow::MainWindow(bool discoverDevices)
     : m_capture(&m_spectrumProcessor), m_jamMonitor(&m_jamProcessor),
       m_beaconMonitor(&m_beaconProcessor),
-      m_sentryMonitor(&m_sentryProcessor),
       m_identifierMonitor(&m_identifierProcessor),
       m_repeaterPipeline(&m_repeaterProcessor) {
   setWindowTitle(QStringLiteral("DUALITY RF"));
@@ -76,9 +74,6 @@ MainWindow::MainWindow(bool discoverDevices)
 }
 
 void MainWindow::setupNavigation() {
-  m_debugProgram = new DebugProgram(&m_store, &m_analyzer, this);
-  m_infoProgram = new InfoProgram(this);
-
   m_stack = new QStackedWidget(this);
   setCentralWidget(m_stack);
 
@@ -134,14 +129,6 @@ void MainWindow::setupNavigation() {
   addProgram(tr("LOOKING"), Art::Glyph::Looking,
              m_lookingProgram);
 
-  // Full session manager. Like the device selector it uses return-to-caller
-  // navigation so a session tile on FOB/CAPTURE comes back to that program.
-  m_sessionsProgram = new SessionsProgram(&m_store, &m_analyzer, this);
-  // The only playback panel now lives in the Sessions manager; the pipeline
-  // wiring below drives it.
-  m_playbackPanel = m_sessionsProgram->playbackPanel();
-  m_sessionsScreen = addProgram(tr("SESSIONS"), Art::Glyph::Sessions, m_sessionsProgram);
-
   m_jamProgram = new JamProgram(this);
   m_jamScreen = addProgram(tr("JAM"), Art::Glyph::Jam,
                            m_jamProgram);
@@ -150,11 +137,6 @@ void MainWindow::setupNavigation() {
       tr("MORSE"), Art::Glyph::Beacon, m_beaconProgram);
   beaconScreen->setInfo({}, BeaconProgram::infoText());
   m_beaconScreen = beaconScreen;
-  m_sentryProgram = new SentryProgram(this);
-  ProgramScreen *sentryScreen = addProgram(
-      tr("SENTRY"), Art::Glyph::Sentry, m_sentryProgram);
-  sentryScreen->setInfo(tr("SENTRY"), SentryProgram::infoText());
-  m_sentryScreen = sentryScreen;
   m_repeaterProgram = new RepeaterProgram(this);
   ProgramScreen *repeaterScreen = addProgram(
       tr("REPEATER"), Art::Glyph::Repeater, m_repeaterProgram);
@@ -166,20 +148,34 @@ void MainWindow::setupNavigation() {
       m_identifierProgram);
   identifierScreen->setInfo(tr("IDENTIFIER"), IdentifierProgram::infoText());
   m_identifierScreen = identifierScreen;
-  m_debugScreen = addProgram(tr("DEBUG"), Art::Glyph::Debug,
-                             m_debugProgram);
-  addProgram(tr("ABOUT"), Art::Glyph::About, m_infoProgram);
+
+  // Utilities share the usual header and device selectors, but live off the grid.
+  auto *settings = new SettingsPage(this);
+  auto *settingsScreen = addScreen(tr("SETTINGS"), settings, m_home);
+  m_sessionsProgram = new SessionsProgram(&m_store, &m_analyzer, this);
+  m_playbackPanel = m_sessionsProgram->playbackPanel();
+  m_sessionsScreen = addScreen(tr("SESSIONS"), m_sessionsProgram, settingsScreen);
+  m_debugProgram = new DebugProgram(&m_store, &m_analyzer, this);
+  m_debugScreen = addScreen(tr("DEBUG"), m_debugProgram, settingsScreen);
+  auto *aboutScreen = addScreen(tr("ABOUT"), new InfoProgram(this), settingsScreen);
+  connect(m_home, &HomePage::settingsRequested, this,
+          [this, settingsScreen] { Motion::switchPage(m_stack, settingsScreen); });
+  connect(settings, &SettingsPage::sessionsRequested, this,
+          [this] { openSessions({}); });
+  connect(settings, &SettingsPage::debugRequested, this,
+          [this] { Motion::switchPage(m_stack, m_debugScreen); });
+  connect(settings, &SettingsPage::aboutRequested, this,
+          [this, aboutScreen] { Motion::switchPage(m_stack, aboutScreen); });
 
   // Keep the top-bar device badges in sync with the selector.
   connect(m_devicesProgram, &DevicesProgram::selectionChanged, this,
           &MainWindow::refreshDeviceBadges);
   refreshDeviceBadges();
 
-  // Only program screens carry a status bar; the home grid has its own footer
-  // and the splash is chrome-free. Refresh debug sessions when it opens.
-  connect(m_stack, &QStackedWidget::currentChanged, this, [this] {
-    statusBar()->setVisible(
-        qobject_cast<ProgramScreen *>(m_stack->currentWidget()) != nullptr);
+  // Keep the splash and menus free of status messages from the last program.
+  connect(m_stack, &QStackedWidget::currentChanged, this, [this, settingsScreen] {
+    auto *current = qobject_cast<ProgramScreen *>(m_stack->currentWidget());
+    statusBar()->setVisible(current && current != settingsScreen);
     if (m_stack->currentWidget() == m_debugScreen)
       m_debugProgram->refreshSessions();
     else
@@ -192,9 +188,6 @@ void MainWindow::setupNavigation() {
     // Same for the Beacon: never leave a transmitter keying off-screen.
     if (m_beaconActive && m_stack->currentWidget() != m_beaconScreen)
       stopBeacon();
-    // Same for the Sentry: disarm the reactive jammer if it leaves the screen.
-    if (m_sentryArmed && m_stack->currentWidget() != m_sentryScreen)
-      stopSentry();
     // Same for the Repeater: stop the relay if it leaves the screen.
     if (m_repeaterActive && m_stack->currentWidget() != m_repeaterScreen)
       stopRepeater();
@@ -469,34 +462,6 @@ void MainWindow::wireStandalonePrograms() {
   connect(&m_beaconMonitor, &CapturePipeline::errorOccurred, this,
           [this](const QString &msg) { statusBar()->showMessage(msg); });
 
-  // Standalone Sentry program (reactive jammer). The detection row drives the
-  // trigger loop; a single-shot burst timer ends each burst and a cooldown
-  // timer re-arms after the hold-off.
-  m_sentryBurstTimer = new QTimer(this);
-  m_sentryBurstTimer->setSingleShot(true);
-  m_sentryCooldownTimer = new QTimer(this);
-  m_sentryCooldownTimer->setSingleShot(true);
-  connect(m_sentryProgram, &SentryProgram::startRequested, this,
-          &MainWindow::startSentry);
-  connect(m_sentryProgram, &SentryProgram::stopRequested, this,
-          &MainWindow::stopSentry);
-  // detectionRowReady is the pre-averaging envelope, so the trigger tracks the
-  // real onset instead of the smoothed trace's slow attack.
-  connect(&m_sentryProcessor, &SpectrumProcessor::detectionRowReady, this,
-          &MainWindow::onSentrySpectrum);
-  connect(&m_sentryProcessor, &SpectrumProcessor::spectrumReady, m_sentryProgram,
-          &SentryProgram::pushSpectrum);
-  connect(&m_sentryMonitor, &CapturePipeline::errorOccurred, this,
-          [this](const QString &msg) { statusBar()->showMessage(msg); });
-  connect(m_sentryBurstTimer, &QTimer::timeout, this,
-          &MainWindow::endSentryBurst);
-  connect(m_sentryCooldownTimer, &QTimer::timeout, this, [this] {
-    if (m_sentryArmed) {
-      m_sentryPhase = SentryPhase::WatchSignal;
-      m_sentryProgram->setFiring(false);
-    }
-  });
-
   // Standalone Repeater program (store-and-forward relay). The pipeline reports
   // phase transitions and each relayed burst; the processor feeds the viz.
   connect(m_repeaterProgram, &RepeaterProgram::startRequested, this,
@@ -588,7 +553,6 @@ MainWindow::~MainWindow() {
   m_capture.stop();
   m_jamMonitor.stop();
   m_beaconMonitor.stop();
-  m_sentryMonitor.stop();
   m_identifierMonitor.stop();
   m_repeaterPipeline.stop();
   m_transmit.stop();
@@ -597,25 +561,29 @@ MainWindow::~MainWindow() {
 
 ProgramScreen *MainWindow::addProgram(const QString &name, Art::Glyph glyph,
                                       QWidget *content) {
-  auto *screen = new ProgramScreen(name, content, this);
+  auto *screen = addScreen(name, content, m_home);
   auto *tile = m_home->addProgram(name, glyph);
   connect(tile, &QAbstractButton::clicked, this, [this, screen] {
     if (screen == m_devicesScreen)
       openDevices(DeviceFocus::None);
-    else if (screen == m_sessionsScreen)
-      openSessions({});
     else
       Motion::switchPage(m_stack, screen);
   });
-  connect(screen, &ProgramScreen::backRequested, this, [this, screen] {
+  return screen;
+}
+
+ProgramScreen *MainWindow::addScreen(const QString &name, QWidget *content,
+                                     QWidget *backTarget) {
+  auto *screen = new ProgramScreen(name, content, this);
+  connect(screen, &ProgramScreen::backRequested, this, [this, screen, backTarget] {
     if (screen == m_remoteScreen && m_remoteProgram->back())
       return;
-    QWidget *target = m_home;
+    QWidget *target = backTarget;
     if (screen == m_devicesScreen)
       target = m_devicesReturn;
     else if (screen == m_sessionsScreen)
       target = m_sessionsReturn;
-    Motion::switchPage(m_stack, target ? target : m_home, true);
+    Motion::switchPage(m_stack, target ? target : backTarget, true);
   });
   // Tapping either device badge opens the selector, focused on that section.
   connect(screen, &ProgramScreen::txClicked, this,
@@ -628,10 +596,10 @@ ProgramScreen *MainWindow::addProgram(const QString &name, Art::Glyph glyph,
 }
 
 void MainWindow::openDevices(DeviceFocus focus) {
-  if (m_stack->currentWidget() == m_devicesScreen)
-    return; // already selecting devices
-  m_devicesReturn = m_stack->currentWidget();
-  Motion::switchPage(m_stack, m_devicesScreen);
+  if (m_stack->currentWidget() != m_devicesScreen) {
+    m_devicesReturn = m_stack->currentWidget();
+    Motion::switchPage(m_stack, m_devicesScreen);
+  }
   if (focus == DeviceFocus::Rx)
     m_devicesProgram->focusReceiver();
   else if (focus == DeviceFocus::Tx)
@@ -988,124 +956,6 @@ void MainWindow::stopBeacon() {
   statusBar()->showMessage(tr("Morse stopped"));
 }
 
-void MainWindow::startSentry() {
-  // A reactive jammer needs both ends: the receiver to detect and the
-  // transmitter to jam. Two separate devices let it listen while it radiates.
-  const auto rxInfo = m_devicesProgram->selectedRx();
-  if (!rxInfo) {
-    statusBar()->showMessage(tr("Select a receiver first"));
-    m_sentryProgram->setRunning(false);
-    return;
-  }
-  const auto txInfo = m_devicesProgram->selectedTx();
-  if (!txInfo) {
-    statusBar()->showMessage(tr("Select a transmitter first"));
-    m_sentryProgram->setRunning(false);
-    return;
-  }
-  auto rxDevice = m_deviceManager.open(*rxInfo);
-  if (!rxDevice) {
-    statusBar()->showMessage(tr("Cannot open %1").arg(rxInfo->displayName()));
-    m_sentryProgram->setRunning(false);
-    return;
-  }
-  // Hold the transmitter open so each burst starts without re-opening latency.
-  m_sentryTxDevice = m_deviceManager.open(*txInfo);
-  if (!m_sentryTxDevice) {
-    statusBar()->showMessage(tr("Cannot open %1").arg(txInfo->displayName()));
-    m_sentryProgram->setRunning(false);
-    return;
-  }
-
-  m_sentryParams = m_sentryProgram->streamParams();
-  CapturePipeline::Plan plan;
-  plan.params = m_sentryParams; // monitor only (no output path)
-  plan.corrections = m_devicesProgram->rxCorrections();
-  if (!m_sentryMonitor.start(std::move(rxDevice), plan)) {
-    m_sentryTxDevice.reset();
-    m_sentryProgram->setRunning(false);
-    return;
-  }
-
-  // Latch the detection window/threshold so live control edits (locked anyway)
-  // never change the running trigger.
-  m_sentryWatchCenterHz = m_sentryProgram->watchCenterHz();
-  m_sentryWatchHalfHz = 0.5 * m_sentryProgram->watchWidthHz();
-  m_sentryThresholdDb = m_sentryProgram->thresholdDb();
-  m_sentryTriggerCount = 0;
-  m_sentryPhase = SentryPhase::WatchSignal;
-  m_sentryArmed = true;
-  m_sentryProgram->setTriggerCount(0);
-  m_sentryProgram->setRunning(true);
-  statusBar()->showMessage(tr("Sentry armed on %1 MHz")
-                               .arg(m_sentryParams.frequencyHz / 1e6, 0, 'f', 3));
-}
-
-void MainWindow::stopSentry() {
-  m_sentryBurstTimer->stop();
-  m_sentryCooldownTimer->stop();
-  m_transmit.stop();
-  m_sentryMonitor.stop();
-  m_sentryTxDevice.reset();
-  m_sentryArmed = false;
-  m_sentryPhase = SentryPhase::WatchSignal;
-  m_sentryProgram->setRunning(false);
-  statusBar()->showMessage(tr("Sentry disarmed"));
-}
-
-void MainWindow::onSentrySpectrum(const QVector<float> &row) {
-  // Only the WatchSignal phase evaluates triggers; during a burst and its
-  // cooldown the jammer ignores the (self-jammed) band so it never re-fires on
-  // its own signal.
-  if (!m_sentryArmed || m_sentryPhase != SentryPhase::WatchSignal)
-    return;
-  const int n = row.size();
-  const double span = m_sentryParams.sampleRateHz;
-  if (n <= 0 || span <= 0.0)
-    return;
-
-  // The row is fftshifted: bin i covers frequency (center - span/2 + i*span/n).
-  const double startHz = m_sentryParams.frequencyHz - 0.5 * span;
-  const double binHz = span / n;
-  const auto freqToBin = [&](double hz) {
-    return static_cast<int>((hz - startHz) / binHz);
-  };
-  int lo = freqToBin(m_sentryWatchCenterHz - m_sentryWatchHalfHz);
-  int hi = freqToBin(m_sentryWatchCenterHz + m_sentryWatchHalfHz);
-  lo = std::clamp(lo, 0, n - 1);
-  hi = std::clamp(hi, 0, n - 1);
-  if (hi < lo)
-    std::swap(lo, hi);
-
-  float peak = -std::numeric_limits<float>::infinity();
-  for (int i = lo; i <= hi; ++i)
-    peak = std::max(peak, row[i]);
-  if (peak >= m_sentryThresholdDb)
-    fireSentryBurst();
-}
-
-void MainWindow::fireSentryBurst() {
-  // Reuse the shared transmit pipeline with the held-open transmitter; a copy
-  // of the shared_ptr keeps the device alive across the pipeline's stop/start.
-  if (!m_transmit.start(m_sentryTxDevice, m_sentryParams,
-                        m_sentryProgram->waveformConfig()))
-    return; // stay watching; the pipeline already reported the error
-  m_sentryPhase = SentryPhase::Firing;
-  m_sentryProgram->setFiring(true);
-  m_sentryProgram->setTriggerCount(++m_sentryTriggerCount);
-  statusBar()->showMessage(tr("Sentry burst #%1").arg(m_sentryTriggerCount));
-  m_sentryBurstTimer->start(m_sentryProgram->burstMs());
-}
-
-void MainWindow::endSentryBurst() {
-  m_transmit.stop();
-  if (!m_sentryArmed)
-    return; // disarmed mid-burst; stopSentry already reset the state
-  m_sentryPhase = SentryPhase::Cooldown;
-  m_sentryProgram->setFiring(false);
-  m_sentryCooldownTimer->start(m_sentryProgram->cooldownMs());
-}
-
 void MainWindow::startRepeater() {
   // A relay needs both directions. A full-duplex device may be selected for
   // both, in which case the manager hands back one shared handle.
@@ -1312,7 +1162,6 @@ void MainWindow::closeEvent(QCloseEvent *event) {
   m_capture.stop();
   m_jamMonitor.stop();
   m_beaconMonitor.stop();
-  m_sentryMonitor.stop();
   m_identifierMonitor.stop();
   m_repeaterPipeline.stop();
   m_transmit.stop();

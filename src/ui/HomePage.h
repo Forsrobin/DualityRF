@@ -22,11 +22,13 @@ public:
     void setRxName(const QString &name);
 
 signals:
+    void settingsRequested();
     void exitRequested();
     void txClicked();
     void rxClicked();
 
 protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void showEvent(QShowEvent *) override;
     void hideEvent(QHideEvent *) override;
 
@@ -34,6 +36,7 @@ private:
     void updateClock();
 
     QGridLayout *m_grid;
+    int m_tileHeight = 0;
     QLabel *m_clock;
     QTimer *m_tick;
     DeviceBadge *m_txBadge;

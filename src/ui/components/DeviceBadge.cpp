@@ -10,7 +10,7 @@ DeviceBadge::DeviceBadge(Direction direction, QWidget *parent)
 {
     setText(direction == Direction::Tx ? QStringLiteral("TX") : QStringLiteral("RX"));
     setCursor(Qt::PointingHandCursor);
-    setMinimumSize(Theme::px(44), Theme::kSpi ? 30 : 48);
+    setMinimumSize(Theme::px(44), Theme::kControlHeight);
     setDeviceName({});
 }
 
@@ -25,14 +25,16 @@ void DeviceBadge::setDeviceName(const QString &name)
 
 QSize DeviceBadge::sizeHint() const
 {
-    return {Theme::px(m_name.isEmpty() ? 46 : 79), Theme::px(32)};
+    // Give a selected device the available header width for its name.
+    const int named = Theme::kSpi ? 79 : Theme::kDisplayWidth / 4;
+    return {m_name.isEmpty() ? Theme::px(46) : named, Theme::px(32)};
 }
 
 void DeviceBadge::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     const auto &color = m_direction == Direction::Rx ? Theme::rx : Theme::tx;
-    const bool wide = width() > Theme::px(95);
+    const bool wide = width() > (Theme::kSpi ? 95 : Theme::kDisplayWidth / 3);
     const int left = Theme::px(wide ? 9 : 3);
     const int y = height() / 2;
     p.fillRect(rect(), isDown() ? Theme::edge : Theme::panel);

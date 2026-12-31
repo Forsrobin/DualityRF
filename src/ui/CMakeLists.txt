@@ -4,6 +4,8 @@ add_library(duality_ui STATIC
     Theme.cpp
     HomePage.h
     HomePage.cpp
+    SettingsPage.h
+    SettingsPage.cpp
     ProgramScreen.h
     ProgramScreen.cpp
     SplashPage.h
@@ -24,6 +26,8 @@ add_library(duality_ui STATIC
     components/ToastManager.cpp
     components/DeviceBadge.h
     components/DeviceBadge.cpp
+    components/DeviceSection.h
+    components/DeviceSection.cpp
     components/ScanIndicator.h
     components/ScanIndicator.cpp
     components/ProgramInfo.h
@@ -75,8 +79,6 @@ add_library(duality_ui STATIC
     programs/JamProgram.cpp
     programs/BeaconProgram.h
     programs/BeaconProgram.cpp
-    programs/SentryProgram.h
-    programs/SentryProgram.cpp
     programs/RepeaterProgram.h
     programs/RepeaterProgram.cpp
     programs/IdentifierProgram.h

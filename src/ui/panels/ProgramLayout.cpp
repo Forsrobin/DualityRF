@@ -1,4 +1,5 @@
 #include "ui/panels/ProgramLayout.h"
+#include "ui/Theme.h"
 #include "ui/components/HazardButton.h"
 #include "ui/components/Motion.h"
 #include "ui/panels/VizPanel.h"
@@ -6,6 +7,8 @@
 #include "ui/widgets/WaterfallWidget.h"
 
 #include <QButtonGroup>
+#include <QEvent>
+#include <QFormLayout>
 #include <QScrollArea>
 #include <QScroller>
 #include <QStackedWidget>
@@ -14,6 +17,43 @@
 namespace duality::ProgramLayout {
 
 namespace {
+// The DSI display can show a full form and a plot together. Let a shorter
+// form give the plot its spare space, including after a mode change.
+class ReceiverPanels final : public QStackedWidget {
+public:
+    explicit ReceiverPanels(QWidget *parent) : QStackedWidget(parent)
+    {
+        if (!Theme::kSpi)
+            connect(this, &QStackedWidget::currentChanged, this, &ReceiverPanels::fitForm);
+    }
+
+    int addPage(const Page &page)
+    {
+        if (!page.wrapInScrollArea)
+            return addWidget(page.panel);
+        if (!Theme::kSpi)
+            page.panel->installEventFilter(this);
+        return addWidget(ProgramLayout::scroll(page.panel));
+    }
+
+private:
+    void fitForm()
+    {
+        const auto *area = qobject_cast<QScrollArea *>(currentWidget());
+        // Session lists use the entire panel and scroll within it.
+        const int limit = area ? area->widget()->sizeHint().height() : QWIDGETSIZE_MAX;
+        if (maximumHeight() != limit)
+            setMaximumHeight(limit);
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show)
+            fitForm();
+        return QStackedWidget::eventFilter(watched, event);
+    }
+};
+
 QVBoxLayout *column(QWidget *program)
 {
     auto *layout = new QVBoxLayout(program);
@@ -25,6 +65,12 @@ QVBoxLayout *column(QWidget *program)
 
 QScrollArea *scroll(QWidget *body)
 {
+    if (!Theme::kSpi) {
+        if (auto *form = qobject_cast<QFormLayout *>(body->layout())) {
+            form->setContentsMargins(8, 6, 8, 6);
+            form->setVerticalSpacing(4);
+        }
+    }
     auto *area = new QScrollArea;
     area->setWidget(body);
     area->setWidgetResizable(true);
@@ -38,7 +84,7 @@ void receiver(QWidget *program, std::initializer_list<Page> pages,
               SpectrumWidget *spectrum, WaterfallWidget *waterfall)
 {
     auto *layout = column(program);
-    auto *panels = new QStackedWidget(program);
+    auto *panels = new ReceiverPanels(program);
     auto *bar = new QWidget(program);
     bar->setObjectName(QStringLiteral("panelTabBar"));
     auto *row = new QHBoxLayout(bar);
@@ -46,7 +92,7 @@ void receiver(QWidget *program, std::initializer_list<Page> pages,
     row->setSpacing(1);
     auto *group = new QButtonGroup(bar);
     for (const auto &page : pages) {
-        const int index = panels->addWidget(page.wrapInScrollArea ? scroll(page.panel) : page.panel);
+        const int index = panels->addPage(page);
         auto *button = new QPushButton(page.name, bar);
         button->setCheckable(true);
         button->setChecked(index == 0);
@@ -59,7 +105,7 @@ void receiver(QWidget *program, std::initializer_list<Page> pages,
     });
     bar->setVisible(pages.size() > 1);
     layout->addWidget(bar);
-    layout->addWidget(panels, 3);
+    layout->addWidget(panels, Theme::kSpi ? 3 : 4);
     spectrum->setMinimumHeight(78);
     waterfall->setMinimumHeight(78);
     layout->addWidget(new VizPanel(waterfall, spectrum, program), 2);
@@ -69,7 +115,7 @@ void dualPlot(QWidget *program, QWidget *controls, HazardButton *trigger,
               SpectrumWidget *spectrum, WaterfallWidget *waterfall, QWidget *status)
 {
     auto *layout = column(program);
-    layout->addWidget(scroll(controls), 5);
+    layout->addWidget(scroll(controls), Theme::kSpi ? 5 : 6);
     if (status)
         layout->addWidget(status);
     trigger->setAlwaysHazard(true);

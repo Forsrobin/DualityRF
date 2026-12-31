@@ -1,241 +1,229 @@
 #include "ui/programs/DevicesProgram.h"
-#include "ui/Theme.h"
 
 #include "sdr/DeviceManager.h"
+#include "ui/Theme.h"
+#include "ui/components/DeviceSection.h"
 #include "ui/components/ScanIndicator.h"
-#include "ui/components/TouchDialogs.h"
+#include "ui/panels/ProgramLayout.h"
 
 #include <QAbstractButton>
-#include <QButtonGroup>
 #include <QLabel>
-#include <QLayoutItem>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
-#include <QScroller>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
 
-namespace duality {
+#include <algorithm>
 
+namespace duality {
 namespace {
 
-// Persisted selections, restored after every scan so a preferred device is
-// pre-selected on startup when still attached (shared key format with the
-// former DevicePanel).
-const auto kRxKey = QStringLiteral("devices/rx");
-const auto kTxKey = QStringLiteral("devices/tx");
-const auto kRemoveDc = QStringLiteral("devices/removeDc");
-const auto kBalanceIq = QStringLiteral("devices/balanceIq");
-const auto kOffsetTuning = QStringLiteral("devices/offsetTuning");
+// Use a full-width switch with an explanation on DSI. The smaller panel
+// keeps all three controls within reach in a single row.
+class CorrectionSwitch final : public QAbstractButton {
+public:
+    CorrectionSwitch(const QString &label, const QString &hint, QWidget *parent)
+        : QAbstractButton(parent)
+    {
+        setText(label);
+        setAccessibleDescription(hint);
+        setToolTip(hint);
+        setCheckable(true);
+        setCursor(Qt::PointingHandCursor);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        m_slide.setDuration(140);
+        m_slide.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&m_slide, &QVariantAnimation::valueChanged, this, [this] { update(); });
+        connect(this, &QAbstractButton::toggled, this, [this](bool on) {
+            if (!isVisible())
+                return;
+            m_slide.stop();
+            m_slide.setStartValue(on ? 0. : 1.);
+            m_slide.setEndValue(on ? 1. : 0.);
+            m_slide.start();
+        });
+    }
 
-QString describeDevice(const DeviceInfo &info)
-{
-    QString s = info.displayName();
-    if (info.fullDuplex())
-        s += QStringLiteral(" [duplex]");
-    return s;
-}
+    QSize sizeHint() const override { return Theme::kSpi ? QSize(90, 54) : QSize(300, 58); }
 
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.fillRect(rect(), isDown() ? Theme::pressed : Theme::panel);
+        p.setPen(hasFocus() && testAttribute(Qt::WA_KeyboardFocusChange)
+                     ? Theme::accent : Theme::edge);
+        p.drawRect(rect().adjusted(0, 0, -1, -1));
+        p.setPen(Theme::paper);
+        if (Theme::kSpi) {
+            p.setFont(Theme::display(11));
+            p.drawText(0, 3, width(), 20, Qt::AlignCenter, text());
+        } else {
+            p.setFont(Theme::display(15));
+            p.drawText(13, 6, width() - 105, 22, Qt::AlignVCenter, text());
+            p.setPen(Theme::muted);
+            p.setFont(font());
+            p.drawText(13, 27, width() - 105, 22, Qt::AlignVCenter, accessibleDescription());
+        }
+        const int x = Theme::kSpi ? width() / 2 - 17 : width() - 51;
+        const int y = Theme::kSpi ? 27 : height() / 2 - 10;
+        if (!Theme::kSpi) {
+            p.setFont(Theme::mono(12));
+            p.setPen(isChecked() ? Theme::rx : Theme::muted);
+            p.drawText(x - 42, y, 34, 20, Qt::AlignRight | Qt::AlignVCenter,
+                       isChecked() ? tr("ON") : tr("OFF"));
+        }
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(isChecked() ? Theme::rx : Theme::edge);
+        p.drawRoundedRect(x, y, 36, 20, 10, 10);
+        p.setBrush(isChecked() ? Theme::base : Theme::paper);
+        const qreal position = m_slide.state() == QAbstractAnimation::Running
+            ? m_slide.currentValue().toReal() : (isChecked() ? 1. : 0.);
+        p.drawEllipse(QPoint(x + 10 + qRound(16 * position), y + 10), 7, 7);
+    }
+
+private:
+    QVariantAnimation m_slide;
+};
 } // namespace
 
 DevicesProgram::DevicesProgram(DeviceManager *manager, QWidget *parent)
     : QWidget(parent)
-    , m_manager(manager)
-    , m_scroll(new QScrollArea(this))
+    , m_scanLayout(new QBoxLayout(QBoxLayout::TopToBottom))
     , m_scan(new ScanIndicator(this))
-    , m_scanButton(new QPushButton(tr("SCAN FOR DEVICES"), this))
-    , m_rxHeader(new QLabel(tr("RECEIVER"), this))
-    , m_txHeader(new QLabel(tr("TRANSMITTER"), this))
-    , m_rxGroup(new QButtonGroup(this))
-    , m_txGroup(new QButtonGroup(this))
+    , m_title(new QLabel(this))
+    , m_hint(new QLabel(this))
+    , m_scanButton(new QPushButton(this))
+    , m_rx(new DeviceSection(DeviceSection::Role::Receiver, this))
+    , m_tx(new DeviceSection(DeviceSection::Role::Transmitter, this))
 {
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(8, 8, 8, 8);
-    root->setSpacing(8);
+    const int gap = Theme::kSpi ? 6 : 12;
+    root->setContentsMargins(gap, gap, gap, gap);
+    root->setSpacing(gap);
 
-    // Scan control with the animated sweep on top.
-    root->addWidget(m_scan);
-    Theme::setRole(m_scanButton, "primary");
+    m_title->setObjectName("deviceScanTitle");
+    m_hint->setObjectName("deviceScanHint");
+    m_scanButton->setObjectName("deviceScan");
     m_scanButton->setCursor(Qt::PointingHandCursor);
-    root->addWidget(m_scanButton);
+    Theme::setRole(m_scanButton, "primary");
+    auto *summary = new QVBoxLayout;
+    summary->setSpacing(2);
+    summary->addWidget(m_title);
+    summary->addWidget(m_hint);
+    m_scanLayout->addWidget(m_scan, 0, Qt::AlignCenter);
+    m_scanLayout->addLayout(summary);
+    m_scanLayout->addWidget(m_scanButton);
+    auto *scanPanel = new QWidget(this);
+    scanPanel->setLayout(m_scanLayout);
+    m_scanLayout->setContentsMargins(0, 0, 0, 0);
+    root->addWidget(scanPanel);
 
-    const QSettings settings;
-    m_corrections.removeDc = settings.value(kRemoveDc, m_corrections.removeDc).toBool();
-    m_corrections.balanceIq = settings.value(kBalanceIq, m_corrections.balanceIq).toBool();
-    m_corrections.offsetTuning = settings.value(kOffsetTuning, m_corrections.offsetTuning).toBool();
-    auto *corrections = new QPushButton(this);
-    corrections->setObjectName(QStringLiteral("rxCorrections"));
-    corrections->setCursor(Qt::PointingHandCursor);
-    root->addWidget(corrections);
-    const auto updateSummary = [this, corrections] {
-        QStringList active;
-        if (m_corrections.removeDc)
-            active << tr("DC");
-        if (m_corrections.balanceIq)
-            active << tr("IQ");
-        if (m_corrections.offsetTuning)
-            active << tr("SHIFT");
-        corrections->setText(tr("RX CORRECTIONS   /   %1").arg(
-            active.isEmpty() ? tr("OFF") : active.join(QLatin1String(" + "))));
-    };
-    updateSummary();
-    connect(corrections, &QPushButton::clicked, this, [this, updateSummary] {
-        if (!TouchDialogs::editRxCorrections(this, m_corrections))
-            return;
-        QSettings prefs;
-        prefs.setValue(kRemoveDc, m_corrections.removeDc);
-        prefs.setValue(kBalanceIq, m_corrections.balanceIq);
-        prefs.setValue(kOffsetTuning, m_corrections.offsetTuning);
-        updateSummary();
-    });
-
-    // Scrollable RX / TX lists.
-    m_scroll->setWidgetResizable(true);
-    m_scroll->setFrameShape(QFrame::NoFrame);
-    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    auto *inner = new QWidget;
-    auto *innerLayout = new QVBoxLayout(inner);
-    innerLayout->setContentsMargins(0, 0, 0, 0);
-    innerLayout->setSpacing(4);
-
-    Theme::setRole(m_rxHeader, "rx");
-    innerLayout->addWidget(m_rxHeader);
-    auto *rxList = new QWidget(inner);
-    m_rxLayout = new QVBoxLayout(rxList);
-    m_rxLayout->setContentsMargins(0, 0, 0, 0);
-    m_rxLayout->setSpacing(3);
-    innerLayout->addWidget(rxList);
-
-    Theme::setRole(m_txHeader, "tx");
-    innerLayout->addSpacing(10);
-    innerLayout->addWidget(m_txHeader);
-    auto *txList = new QWidget(inner);
-    m_txLayout = new QVBoxLayout(txList);
-    m_txLayout->setContentsMargins(0, 0, 0, 0);
-    m_txLayout->setSpacing(3);
-    innerLayout->addWidget(txList);
-    innerLayout->addStretch(1);
-
-    m_scroll->setWidget(inner);
-    QScroller::grabGesture(m_scroll->viewport(), QScroller::TouchGesture);
+    auto *devices = new QWidget;
+    auto *list = new QVBoxLayout(devices);
+    list->setContentsMargins(0, 0, 0, 0);
+    list->setSpacing(gap);
+    list->addWidget(m_rx);
+    list->addWidget(m_tx);
+    if (!Theme::kSpi) {
+        auto *note = new QLabel(tr("Set transmit frequency and gain in each app."), devices);
+        note->setObjectName("deviceNote");
+        list->addWidget(note);
+    }
+    list->addStretch();
+    m_scroll = ProgramLayout::scroll(devices);
     root->addWidget(m_scroll, 1);
+    connect(m_rx, &DeviceSection::selectionChanged, this, &DevicesProgram::selectionChanged);
+    connect(m_tx, &DeviceSection::selectionChanged, this, &DevicesProgram::selectionChanged);
 
-    // Only user clicks persist and emit changes; programmatic re-selection on
-    // repopulate must not overwrite the stored preference (id = index + 1,
-    // id 0 = "(none)").
-    connect(m_rxGroup, &QButtonGroup::idClicked, this, [this](int id) {
-        m_rxSelected = id - 1;
-        QSettings().setValue(
-            kRxKey, m_rxSelected >= 0
-                        ? describeDevice(m_rxDevices[m_rxSelected])
-                        : QString());
-        emit selectionChanged();
-    });
-    connect(m_txGroup, &QButtonGroup::idClicked, this, [this](int id) {
-        m_txSelected = id - 1;
-        QSettings().setValue(
-            kTxKey, m_txSelected >= 0
-                        ? describeDevice(m_txDevices[m_txSelected])
-                        : QString());
-        emit selectionChanged();
-    });
+    auto *heading = new QHBoxLayout;
+    auto *label = new QLabel(tr("RX CORRECTIONS"), this);
+    Theme::setRole(label, "section");
+    label->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    heading->addWidget(label, 1);
+    auto *note = new QLabel(tr("Applies on next RX start"), this);
+    note->setObjectName("deviceNote");
+    note->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    heading->addWidget(note);
+    root->addLayout(heading);
+    auto *switches = new QBoxLayout(Theme::kSpi ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    switches->setSpacing(4);
+    root->addLayout(switches);
+    const auto option = [this, switches](const QString &name, const QString &hint,
+                                         const QString &key, bool RxCorrections::*field) {
+        auto *button = new CorrectionSwitch(name, hint, this);
+        m_corrections.*field = QSettings().value(key, m_corrections.*field).toBool();
+        button->setChecked(m_corrections.*field);
+        connect(button, &QAbstractButton::toggled, this, [this, key, field](bool enabled) {
+            m_corrections.*field = enabled;
+            QSettings().setValue(key, enabled);
+        });
+        switches->addWidget(button);
+    };
+    option(tr("Remove DC offset"), tr("Suppress the spike at the tuning centre."),
+           "devices/removeDc", &RxCorrections::removeDc);
+    option(tr("Balance I/Q"), tr("Reduce mirror signals caused by I/Q mismatch."),
+           "devices/balanceIq", &RxCorrections::balanceIq);
+    option(tr("Offset tuning"), tr("Shift the tuner to protect the centre frequency."),
+           "devices/offsetTuning", &RxCorrections::offsetTuning);
 
-    connect(m_scanButton, &QPushButton::clicked, m_manager,
-            &DeviceManager::rescan);
-    connect(m_manager, &DeviceManager::scanStarted, this, [this] {
-        m_scan->setScanning(true);
-        m_scanButton->setEnabled(false);
-        m_scanButton->setText(tr("SCANNING…"));
-    });
-    connect(m_manager, &DeviceManager::devicesChanged, this,
-            &DevicesProgram::onDevicesChanged);
-
-    // The initial selection survives until the first scan reports back.
-    populate(m_rxLayout, m_rxGroup, m_rxDevices, m_rxSelected, kRxKey);
-    populate(m_txLayout, m_txGroup, m_txDevices, m_txSelected, kTxKey);
+    connect(m_scanButton, &QPushButton::clicked, manager, &DeviceManager::rescan);
+    connect(manager, &DeviceManager::scanStarted, this, [this] { showScan(true); });
+    connect(manager, &DeviceManager::devicesChanged, this, &DevicesProgram::onDevicesChanged);
+    showScan(false);
 }
 
-void DevicesProgram::populate(QVBoxLayout *layout, QButtonGroup *group,
-                              const QVector<DeviceInfo> &devices, int &selected,
-                              const QString &settingsKey)
+void DevicesProgram::showScan(bool scanning)
 {
-    // Deleting the rows also removes them from their group.
-    while (QLayoutItem *item = layout->takeAt(0)) {
-        delete item->widget();
-        delete item;
+    const bool empty = m_count == 0;
+    m_scroll->setVisible(!empty);
+    m_scroll->setEnabled(!scanning);
+    m_scanLayout->setDirection(empty ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    m_scanLayout->parentWidget()->setSizePolicy(QSizePolicy::Expanding,
+        empty ? QSizePolicy::Expanding : QSizePolicy::Fixed);
+    m_scanLayout->setStretch(1, empty ? 0 : 1);
+    m_scanLayout->setSpacing(Theme::kSpi ? 6 : 14);
+    m_scanLayout->setAlignment(empty ? Qt::AlignCenter : Qt::Alignment{});
+    const int side = empty ? (Theme::kSpi ? 106 : 192) : Theme::px(46);
+    m_scan->setFixedSize(side, side);
+    using State = ScanIndicator::State;
+    m_scan->setState(scanning ? State::Scanning : empty ? State::Empty : State::Ready);
+    m_scanButton->setEnabled(!scanning);
+    m_scanButton->setText(scanning ? tr("SCANNING…") : m_scanned ? tr("RESCAN") : tr("SCAN FOR DEVICES"));
+    m_scanButton->setFixedWidth(Theme::px(empty ? 210 : 92));
+    m_title->setAlignment(empty ? Qt::AlignCenter : Qt::AlignLeft);
+    m_hint->setAlignment(m_title->alignment());
+    if (scanning) {
+        m_title->setText(tr("SEARCHING"));
+        m_hint->setText(tr("Checking attached radios…"));
+    } else if (empty) {
+        m_title->setText(m_scanned ? tr("NO RADIOS FOUND") : tr("FIND RADIOS"));
+        m_hint->setText(tr("Connect a USB radio and scan."));
+    } else {
+        m_title->setText(m_count == 1 ? tr("1 RADIO FOUND") : tr("%1 RADIOS FOUND").arg(m_count));
+        m_hint->setText(tr("Choose a radio for each role."));
     }
-
-    const auto addRow = [&](int id, const QString &text) {
-        auto *b = new QPushButton;
-        b->setObjectName(QStringLiteral("deviceRow"));
-        Theme::setRole(b, group == m_rxGroup ? "rx" : "tx");
-        b->setToolTip(text);
-        b->setText(QFontMetrics(Theme::display(Theme::px(14))).elidedText(text, Qt::ElideMiddle, Theme::px(234)));
-        b->setCheckable(true);
-        b->setCursor(Qt::PointingHandCursor);
-        group->addButton(b, id);
-        layout->addWidget(b);
-    };
-    addRow(0, tr("None selected"));
-    for (int i = 0; i < devices.size(); ++i)
-        addRow(i + 1, describeDevice(devices[i]));
-
-    // Restore the saved preference by name; fall back to none.
-    const QString preferred = QSettings().value(settingsKey).toString();
-    selected = -1;
-    for (int i = 0; i < devices.size(); ++i) {
-        if (describeDevice(devices[i]) == preferred) {
-            selected = i;
-            break;
-        }
-    }
-    if (QAbstractButton *b = group->button(selected + 1))
-        b->setChecked(true);
 }
 
 void DevicesProgram::onDevicesChanged(const QVector<DeviceInfo> &devices)
 {
-    m_scan->setScanning(false);
-    m_scanButton->setEnabled(true);
-    m_scanButton->setText(tr("SCAN FOR DEVICES"));
-
-    m_rxDevices.clear();
-    m_txDevices.clear();
-    for (const DeviceInfo &d : devices) {
-        if (d.canReceive)
-            m_rxDevices.push_back(d);
-        if (d.canTransmit)
-            m_txDevices.push_back(d);
-    }
-    m_rxHeader->setText(tr("RECEIVER   /   %1 found").arg(m_rxDevices.size()));
-    m_txHeader->setText(tr("TRANSMITTER   /   %1 found").arg(m_txDevices.size()));
-    populate(m_rxLayout, m_rxGroup, m_rxDevices, m_rxSelected, kRxKey);
-    populate(m_txLayout, m_txGroup, m_txDevices, m_txSelected, kTxKey);
+    m_scanned = true;
+    m_count = std::count_if(devices.cbegin(), devices.cend(), [](const DeviceInfo &d) {
+        return d.canReceive || d.canTransmit;
+    });
+    m_rx->setDevices(devices);
+    m_tx->setDevices(devices);
+    showScan(false);
     emit selectionChanged();
 }
 
-std::optional<DeviceInfo> DevicesProgram::selectedRx() const
-{
-    if (m_rxSelected < 0 || m_rxSelected >= m_rxDevices.size())
-        return std::nullopt;
-    return m_rxDevices[m_rxSelected];
-}
+std::optional<DeviceInfo> DevicesProgram::selectedRx() const { return m_rx->selected(); }
+std::optional<DeviceInfo> DevicesProgram::selectedTx() const { return m_tx->selected(); }
 
-std::optional<DeviceInfo> DevicesProgram::selectedTx() const
-{
-    if (m_txSelected < 0 || m_txSelected >= m_txDevices.size())
-        return std::nullopt;
-    return m_txDevices[m_txSelected];
-}
-
-void DevicesProgram::focusReceiver()
-{
-    m_scroll->ensureWidgetVisible(m_rxHeader);
-}
-
-void DevicesProgram::focusTransmitter()
-{
-    m_scroll->ensureWidgetVisible(m_txHeader);
-}
+void DevicesProgram::focusReceiver() { m_scroll->verticalScrollBar()->setValue(0); }
+void DevicesProgram::focusTransmitter() { m_scroll->verticalScrollBar()->setValue(m_tx->y()); }
 
 } // namespace duality
