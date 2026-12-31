@@ -11,7 +11,7 @@
 namespace duality {
 
 SplashPage::SplashPage(QWidget *parent)
-    : QWidget(parent), m_scene(Art::landscape(true)), m_wordmark(Theme::px(260), Theme::px(45))
+    : QWidget(parent), m_scene(Art::landscape(true)), m_wordmark(Theme::artPx(260), Theme::artPx(45))
 {
     m_wordmark.fill(Qt::transparent);
     QPainter painter(&m_wordmark);
@@ -43,7 +43,7 @@ void SplashPage::paintEvent(QPaintEvent *)
     p.fillRect(rect(), Theme::base);
     p.save();
     p.setOpacity(reveal);
-    const int slide = qRound((1 - reveal) * Theme::px(44));
+    const int slide = qRound((1 - reveal) * Theme::artPx(44));
     p.drawPixmap(0, slide, m_scene);
     p.translate(0, slide);
     p.scale(width() / 320., width() / 320.);
@@ -66,19 +66,19 @@ void SplashPage::paintEvent(QPaintEvent *)
     p.save();
     p.setOpacity(type);
     const int titleY = m_scene.height() + (Theme::kSpi ? 2 : 32);
-    p.translate(0, (1 - type) * Theme::px(12));
-    p.drawPixmap(Theme::px(30), titleY, m_wordmark);
-    QFont label = Theme::display(Theme::px(13));
-    label.setLetterSpacing(QFont::AbsoluteSpacing, Theme::px(3));
+    p.translate(0, (1 - type) * Theme::artPx(12));
+    p.drawPixmap(Theme::artPx(30), titleY, m_wordmark);
+    QFont label = Theme::display(Theme::artPx(13));
+    label.setLetterSpacing(QFont::AbsoluteSpacing, Theme::artPx(3));
     p.setFont(label);
     p.setPen(Theme::paper);
-    p.drawText(QRect(0, titleY + Theme::px(55), width(), Theme::px(23)), Qt::AlignCenter, tr("SDR TERMINAL"));
+    p.drawText(QRect(0, titleY + Theme::artPx(55), width(), Theme::artPx(23)), Qt::AlignCenter, tr("SDR TERMINAL"));
     p.restore();
 
     // Animation timeline only. Device discovery finishes independently.
     const double progress = std::min(1., t / .92);
     p.setPen(Theme::muted);
-    p.translate(0, height() - Theme::px(480));
+    p.translate(0, height() - Theme::artPx(480));
     p.scale(width() / 320., width() / 320.);
     p.setFont(Theme::mono(11));
     p.drawText(30, 425, progress < 1 ? tr("INITIALIZING") : tr("OPENING CONSOLE"));

@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | [![Home on DSI](preview/dsi-home.png)](preview/dsi-home.png) | [![Capture on DSI](preview/dsi-capture.png)](preview/dsi-capture.png) | [![Editing frequency on DSI](preview/dsi-keypad.png)](preview/dsi-keypad.png) |
 
-These are native 480 × 800 offscreen captures. The [earlier SPI previews](preview/interface.png),
+These are native 480 × 800 offscreen captures. The [SPI previews](preview/interface.png),
 [boot sequence](preview/boot.mp4) and [program gallery](preview/programs.png) show the compact layout.
 
 ## Display and navigation
@@ -28,7 +28,11 @@ echo "$DUALITYRF_PREVIEW_DIR"
 
 `MainWindow` owns the root `QStackedWidget`. `SplashPage` reveals the radio tower, expanding waves, stencilled wordmark and progress segments over 1.9 seconds. This is a timed animation. Device discovery runs independently and can finish later. The splash is released after the switch to `HomePage`.
 
-Swipe vertically on the three-column launcher to reach all 13 programs. The device selectors and footer stay in place as you scroll. Each program sits inside a `ProgramScreen` with a 60 px header (40 px on SPI), back key, title, optional help and device selectors. The status bar appears on program pages. Opening DEVICES through a selector or SESSIONS through a session row preserves the calling page for Back.
+The launcher uses a **4 × 4 grid** on both displays. The nine apps fill it from the top left. Additional rows scroll vertically once all 16 spaces are filled. The RX and TX selectors sit above the grid. Tap [**Settings**](preview/dsi-settings.png) between the clock and Exit to browse recordings in **Sessions**, compare them in **Debug** or check the version in **About**. Back returns to Settings, then to the launcher.
+
+You can also open a session directly from **FOB** or **Capture**. Back then returns to that app. Opening **Devices** through an RX or TX selector also preserves the calling page.
+
+Each `ProgramScreen` has a 46 px header (40 px on SPI) with Back, a title, optional help and device selectors. The status bar stays hidden on the launcher and the Settings menu.
 
 | Screen | Main components |
 | --- | --- |
@@ -36,7 +40,7 @@ Swipe vertically on the three-column launcher to reach all 13 programs. The devi
 | FOB, Capture, Looking | `ProgramLayout::receiver`, control tabs, `VizPanel`, FFT and waterfall. FOB and Capture share `SessionList`. |
 | Remote | Eight named keys, a touch keyboard, auto-capture with live spectrum and one-shot playback |
 | Sessions | `SessionList`, [recording waveform previews](preview/recordings.png), recording details and `PlaybackPanel` |
-| Jam, Morse, Sentry, Repeater | `ProgramLayout::dualPlot`, scrollable controls and a visible action button above the plots |
+| Jam, Morse, Repeater | `ProgramLayout::dualPlot`, scrollable controls and a visible action button above the plots |
 | Identifier | Band and trigger settings, circular spectrum, live peak and locked burst centre |
 | Debug | Asynchronous A/B measurements and spectra, offline waterfall for recording A |
 | About | Application version and project information |
@@ -101,13 +105,30 @@ multiple files. Each fresh in-band detection above the release threshold
 restarts this interval. Measure save latency from the end of the signal.
 The recorder filters and stages the file while the signal is present.
 
+## Devices
+
+[Watch a simulated scan and selection](preview/devices.mp4). The console scans
+at startup. After connecting a radio, open **Devices** and tap **Rescan**.
+The sweep runs during discovery. If no radios are found, the dial pulses once
+and settles. The previous scan results stay visible during a rescan.
+
+Tap a radio to select it. A teal check marks the receiver and a coral check
+marks the transmitter. **Clear** removes just that section’s selection.
+The TX check indicates which radio an app can use. Transmit frequency and
+gain are set in each app. A radio marked **RX + TX** supports both roles,
+which may require taking turns on the same hardware.
+
+Tap the **RX** or **TX** badge to jump to that section. When a radio reports
+a serial number, the console saves it with the name to distinguish identical
+models across scans.
+
 ## Receiver corrections
 
-Open **Devices → RX corrections** or tap an RX badge to get to Devices. Tap
-**Save** and start a fresh receive run. The settings persist across restarts
-and apply to all receivers. Stop and restart LOOKING after changing settings.
+The switches at the bottom of **Devices** save immediately. Changes apply
+to all receivers on the next receive start. Stop and restart LOOKING to
+apply changes while monitoring.
 
-![Receiver controls with automatic DC removal enabled](preview/rx-corrections.png)
+![Simulated receiver and transmitter selection with inline RX corrections](preview/rx-corrections.png)
 
 | Control | Default | When to use it |
 | --- | --- | --- |
@@ -135,11 +156,12 @@ The purple twilight skyline, weathered mast illustration and cut lettering live 
 | TX | `#ff795e` | Transmitter, destructive actions and warnings |
 | Scope | `#0b0c14` | Plot field and list background |
 
-Use `Theme::setRole` for standard widgets and the same tokens in custom painters. Keep labels and state indicators legible independently of color. The DSI profile uses 17 px body type and gives standard inputs a 48 px touch target.
+Use `Theme::setRole` for standard widgets and the same tokens in custom painters. Keep labels and state indicators legible independently of color. The DSI profile uses 13 px body type and 38 px standard controls. `Theme::px` scales the controls and custom labels. `Theme::artPx` scales the boot artwork to the full panel width.
 
 ## Touch and motion
 
 - Form pages use `ProgramLayout::scroll` for vertical touch scrolling. Pass `wrapInScrollArea = false` for panels with a scrolling viewport of their own.
+- On DSI, Capture, Looking and FOB give unused form space to the plot. Compare [manual capture](preview/dsi-capture.png) with [auto capture](preview/dsi-auto.png). Switching modes makes room for the peak level, capture range and hang time while keeping the plot visible.
 - `Motion::switchPage` grabs the outgoing frame and switches immediately. A 160 ms slide and fade covers the change, absorbing taps while the new page is obscured. Leave handlers run during the switch so stop actions never wait on animation.
 - Tap the value in a numeric field to open `NumpadOverlay` above or below the field. The first digit replaces the old value. Use `DEL` to edit the existing digits or `C` to clear. The pad shows the permitted range for invalid values. **OK** or Enter applies the draft. **Cancel**, Escape or a tap outside discards it. The side arrows step directly. Negative-only ranges add the minus sign automatically.
 - In **Morse**, tap **Edit** for the [touch keyboard](preview/morse-keyboard.png). The original text stays intact until you confirm. A physical keyboard still works in the message field.
@@ -165,6 +187,6 @@ The teal waveform shows peak I/Q magnitude over time, scaled to each recording's
 ## Adding a screen
 
 1. Implement a `QWidget` in `src/ui/programs/` and list it in `src/ui/CMakeLists.txt`. Reuse panels and keep hardware operations outside widgets.
-2. Add a glyph to `components/Artwork.*` and register the program in `MainWindow::setupNavigation` through `addProgram`. Use the returned `ProgramScreen *` for help or lifecycle handling.
+2. Add a glyph to `components/Artwork.*`. In `MainWindow::setupNavigation`, use `addProgram` for a launcher tile or `addScreen` for a page opened from `SettingsPage`. Use the returned `ProgramScreen *` for help or lifecycle handling.
 3. Wire signals and any leave handlers in `MainWindow`. Check the launcher at both 480 × 800 and 320 × 480 if the grid gains another row.
 4. Update `tests/UiTest.cpp` and run the [offscreen suite](../AGENTS.md). Check the launcher, long device labels, form widths, keypad, empty data, back navigation and stopped states. Verify touch and animation timing on the Pi when available.

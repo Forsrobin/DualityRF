@@ -1,6 +1,5 @@
 #include "ui/HomePage.h"
 
-#include "core/Version.h"
 #include "ui/Theme.h"
 #include "ui/components/DeviceBadge.h"
 #include "ui/panels/ProgramLayout.h"
@@ -9,6 +8,7 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QTime>
 #include <QTimer>
@@ -17,6 +17,9 @@
 namespace duality {
 
 namespace {
+constexpr int kColumns = 4;
+constexpr int kVisibleRows = 4;
+
 class ProgramKey : public QAbstractButton {
 public:
     ProgramKey(const QString &title, Art::Glyph glyph, int number, QWidget *parent)
@@ -35,7 +38,7 @@ public:
         connect(this, &QAbstractButton::released, &m_lift, [this] { m_lift.start(); });
     }
 
-    QSize sizeHint() const override { return {Theme::px(92), Theme::px(64)}; }
+    QSize sizeHint() const override { return {Theme::px(68), Theme::px(64)}; }
 
     void paintEvent(QPaintEvent *) override
     {
@@ -60,7 +63,7 @@ public:
         const auto lift = m_lift.state() == QAbstractAnimation::Running ? m_lift.currentValue().toReal() : 0.;
         p.translate(0, isDown() ? 2 : qRound(2 * lift));
         p.drawPixmap((width() - m_mark.width()) / 2, (height() - Theme::px(47)) / 2, isDown() ? m_pressed : m_mark);
-        p.setFont(Theme::display(Theme::px(14)));
+        p.setFont(Theme::display(Theme::kSpi ? 11 : 15));
         p.setPen(isDown() ? Theme::base : Theme::paper);
         p.drawText(QRect(0, height() / 2 + Theme::px(8), width(), Theme::px(21)), Qt::AlignCenter, text());
         if (hasFocus() && testAttribute(Qt::WA_KeyboardFocusChange))
@@ -97,15 +100,20 @@ HomePage::HomePage(QWidget *parent)
     connect(m_txBadge, &DeviceBadge::clicked, this, &HomePage::txClicked);
     connect(m_rxBadge, &DeviceBadge::clicked, this, &HomePage::rxClicked);
 
-    const int margin = Theme::px(7);
+    const int margin = Theme::kSpi ? 5 : 10;
     m_grid->setContentsMargins(margin, margin, margin, margin);
-    m_grid->setSpacing(Theme::px(5));
+    m_grid->setSpacing(Theme::kSpi ? 4 : 8);
+    m_grid->setAlignment(Qt::AlignTop);
+    for (int i = 0; i < kColumns; ++i)
+        m_grid->setColumnStretch(i, 1);
     auto *keys = new QWidget;
     keys->setLayout(m_grid);
     auto *scroll = ProgramLayout::scroll(keys);
     scroll->setObjectName("launcherScroll");
+    scroll->viewport()->installEventFilter(this);
     root->addWidget(scroll, 1);
 
+    const int footerHeight = Theme::kSpi ? 32 : Theme::kControlHeight;
     auto *footer = new QHBoxLayout;
     footer->setContentsMargins(10, 0, 7, 6);
     footer->setSpacing(7);
@@ -115,16 +123,19 @@ HomePage::HomePage(QWidget *parent)
     m_clock->setObjectName(QStringLiteral("clockReadout"));
     footer->addWidget(m_clock);
     footer->addStretch();
-    auto *version = new QLabel(QStringLiteral("v%1").arg(QLatin1String(kVersion)), this);
-    version->setObjectName(QStringLiteral("versionLabel"));
-    Theme::setRole(version, "muted");
-    footer->addWidget(version);
+    auto *settings = new QPushButton(Art::icon(Art::Glyph::Settings, Theme::px(19), Theme::accent),
+                                     tr("SETTINGS"), this);
+    settings->setIconSize(QSize(Theme::px(19), Theme::px(19)));
+    settings->setFixedSize(Theme::px(109), footerHeight);
+    settings->setCursor(Qt::PointingHandCursor);
+    connect(settings, &QPushButton::clicked, this, &HomePage::settingsRequested);
+    footer->addWidget(settings);
     footer->addStretch();
     auto *exit = new QPushButton(Art::icon(Art::Glyph::Power, Theme::px(16), Theme::tx), tr("EXIT"), this);
     exit->setObjectName(QStringLiteral("exitButton"));
     exit->setCursor(Qt::PointingHandCursor);
     exit->setIconSize(QSize(Theme::px(16), Theme::px(16)));
-    exit->setFixedSize(Theme::px(75), Theme::px(32));
+    exit->setFixedSize(Theme::px(75), footerHeight);
     connect(exit, &QPushButton::clicked, this, &HomePage::exitRequested);
     footer->addWidget(exit);
     root->addLayout(footer);
@@ -136,10 +147,25 @@ QAbstractButton *HomePage::addProgram(const QString &name, Art::Glyph glyph)
 {
     const int index = m_grid->count();
     auto *tile = new ProgramKey(name, glyph, index + 1, this);
-    // Keep key size independent of the number of registered programs.
-    tile->setFixedHeight(Theme::kSpi ? 68 : 124);
-    m_grid->addWidget(tile, index / 3, index % 3);
+    if (m_tileHeight > 0)
+        tile->setFixedHeight(m_tileHeight);
+    m_grid->addWidget(tile, index / kColumns, index % kColumns);
     return tile;
+}
+
+bool HomePage::eventFilter(QObject *watched, QEvent *event)
+{
+    // Reserve all three gaps even when the last row is empty, so adding
+    // apps never moves the existing keys.
+    if (event->type() == QEvent::Resize) {
+        const auto margins = m_grid->contentsMargins();
+        const int height = static_cast<QResizeEvent *>(event)->size().height();
+        const int gaps = (kVisibleRows - 1) * m_grid->verticalSpacing();
+        m_tileHeight = (height - margins.top() - margins.bottom() - gaps) / kVisibleRows;
+        for (int i = 0; i < m_grid->count(); ++i)
+            m_grid->itemAt(i)->widget()->setFixedHeight(m_tileHeight);
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void HomePage::showEvent(QShowEvent *event)

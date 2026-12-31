@@ -21,7 +21,7 @@ ProgramScreen::ProgramScreen(const QString &title, QWidget *content, QWidget *pa
 
     auto *bar = new QWidget(this);
     bar->setObjectName(QStringLiteral("programBar"));
-    bar->setFixedHeight(Theme::kSpi ? 40 : 60);
+    bar->setFixedHeight(Theme::kBarHeight);
     auto *row = new QHBoxLayout(bar);
     row->setContentsMargins(4, 2, 4, 4);
     row->setSpacing(4);
@@ -32,7 +32,7 @@ ProgramScreen::ProgramScreen(const QString &title, QWidget *content, QWidget *pa
     back->setIconSize(QSize(Theme::px(21), Theme::px(21)));
     back->setCursor(Qt::PointingHandCursor);
     back->setAccessibleName(tr("Back"));
-    back->setFixedSize(Theme::px(38), Theme::px(32));
+    back->setFixedSize(Theme::kSpi ? 38 : 48, Theme::kSpi ? 32 : Theme::kControlHeight);
     connect(back, &QToolButton::clicked, this, &ProgramScreen::backRequested);
     row->addWidget(back);
 

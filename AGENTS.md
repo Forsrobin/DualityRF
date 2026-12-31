@@ -27,7 +27,7 @@ cmake --build --preset release --parallel 4
 | Task | Start here |
 | --- | --- |
 | Launch, page routing, signal wiring | `src/main.cpp`, `src/ui/MainWindow.cpp` (`setupNavigation`, `wireCapture`, `wireSessions`, `wireRemote`, `wireStandalonePrograms`) |
-| Boot, launcher, navigation bar | `src/ui/SplashPage.cpp`, `HomePage.cpp`, `ProgramScreen.cpp`, `components/Artwork.cpp` |
+| Boot, launcher, navigation bar | `src/ui/SplashPage.cpp`, `HomePage.cpp`, `SettingsPage.cpp`, `ProgramScreen.cpp`, `components/Artwork.cpp` |
 | Pi 5 SD image and startup | `image/Dockerfile`, `image/config/pi5.yaml`, `image/layer/`, `image/install.sh` and `image/files/`. Keep the boot fragments under `dualityrf.d` tracked. Update `image/verify.sh` with changes to the disk layout. |
 | Morse | `src/ui/programs/BeaconProgram.cpp` and the Beacon handlers in `MainWindow.cpp` |
 | Colors, typography, transitions, touch controls | `src/ui/Theme.*`, `components/Motion.*`, `TouchDialogs`, `DeviceBadge`, `HazardButton`, `NumpadOverlay`, `ToastManager` |
@@ -38,16 +38,18 @@ cmake --build --preset release --parallel 4
 | Identifier | `MainWindow::onIdentifierSpectrum` forwards unaveraged FFT rows to `src/dsp/IdentifierScan.*` for burst tracking and lock. `IdentifierProgram` handles controls. `src/ui/widgets/IdentifierScope.*` draws the circular spectrum. Keep its adaptive noise floor and peak colours display-only. Test with synthetic rows in `RxTest` and `UiTest`. |
 | Sessions | `SessionList` draws the shared time, date and count rows and formats the detail title. `src/ui/programs/SessionsProgram.cpp` uses `RecordingDelegate` for frequency, duration and inline waveform previews. Preserve the row height and waveform column while loading. |
 | Devices and signal paths | `src/sdr/DeviceManager.*`, SoapySDR adapter, `src/pipeline/`, `src/core/RingBuffer.h` |
-| Receive corrections | `DevicesProgram` and `TouchDialogs` save DC, I/Q and offset tuning under `devices/`. Each receive worker runs `src/dsp/RxConditioner.*` before the spectrum, detection and recording paths. Keep hardware tuning separate from logical frequency and TX. Run `tests/RxTest.cpp` through CTest. |
+| Device selection | `DevicesProgram` handles discovery states with `ScanIndicator`. `DeviceSection` restores RX and TX names and optional serial numbers. Simulate `DeviceManager` signals as in `UiTest::deviceDiscovery` to exercise the UI without probing hardware. |
+| Receive corrections | `DevicesProgram` saves inline DC, I/Q and offset tuning switches under `devices/`. Each receive worker runs `src/dsp/RxConditioner.*` before the spectrum, detection and recording paths. Keep hardware tuning separate from logical frequency and TX. Run `tests/RxTest.cpp` through CTest. |
 | Recordings and persistence | `src/storage/SessionStore.*`, `Session.*`, `IqFileReader`, `IqFileWriter`, `FftCache` |
 | V3 enclosure · 4.3″ DSI | [cad/README.md](cad/README.md) covers the default fit study. Use `cad/chassis.py` for the two upper prints, `cad/hardware.py` for vendor STEP references, `cad/checks.py` for fit and `cad/build.py` for exports. Regenerate into a fresh directory. |
 | V2.2 enclosure · 3.5″ SPI and shared CAD | [cad/legacy/README.md](cad/legacy/README.md) covers the archived design. Keep the shared modules in `cad/legacy/`, including `frame.py` for prints, `models.py` for assemblies, `electronics.py` and `hackrf.py` for references, `viewer.py` and `render.py` for previews. |
 
 ## Implementation notes
 
-- Register a program with `MainWindow::addProgram` in `setupNavigation`. Use a screen pointer for navigation. The launcher scrolls vertically with three keys per row. Keep its header and footer fixed and update the swipe and navigation test when adding programs. DEVICES and SESSIONS remember their caller.
+- In `MainWindow::setupNavigation`, use `addProgram` for the nine launcher tiles and `addScreen` for Settings and its pages (Sessions, Debug, About). Use screen pointers for navigation. Devices and Sessions remember their caller. Keep the header and Settings footer fixed. Keep four rows of four tiles in the launcher viewport with equal horizontal and vertical gaps. The fifth row scrolls into view. Check `UiTest::navigation` and `launcherOverflow` on both displays when changing the grid.
 - Keep widget work on the Qt main thread. `Motion::switchPage` changes the page immediately, then animates a cached frame. Keep stop-on-leave logic synchronous. Preserve hardware stop paths and the visible state of active controls.
 - Use `Theme::accent` for purple highlights and keep teal RX and coral TX distinct. The `FILAMENT` mapping in `cad/legacy/models.py` sets the enclosure preview colors. The compute deck is black and the other printed parts are purple.
+- Use `Theme::px` for controls and `Theme::artPx` for full-width boot artwork. DSI uses 13 px body text, a 46 px header and 38 px standard controls. `ProgramLayout::receiver` gives spare form height to the plot. Check that the full FOB and auto capture forms fit on DSI.
 - Use `Theme` roles, bundled Noto fonts and `Art::Glyph` icons. Check long device names, forms at maximum width, keypad visibility, empty states and back navigation at native resolution. Avoid a second scroll area around a list with its own touch scrolling.
 - Keep device access in the adapter and stream processing on workers. A single `RecordingAnalyzer` serializes offline comparisons and cache writes. Pass value snapshots to jobs, discard stale results and avoid retaining UI or session pointers in worker lambdas.
 - On Linux sessions default to `$XDG_DATA_HOME/duality-rf/Sessions` or `~/.local/share/duality-rf/Sessions`. IQ is interleaved cs16 by default. Preserve existing files and metadata compatibility. `QSettings` keys use `devices/`, `capture/`, `captureProg/` and `remote/`. The eight remote keys live in `Remote/` alongside `Sessions/`. Generate temporary IQ data for tests.

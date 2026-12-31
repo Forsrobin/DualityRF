@@ -5,7 +5,7 @@ Record, visualize, analyze and replay IQ sample streams from any
 SoapySDR-compatible device (RTL-SDR, HackRF, ADALM-PLUTO, LimeSDR, BladeRF,
 …). Sessions and remote keys are stored locally for offline use.
 
-![Boot animation, launcher and offline analysis](docs/preview/interface.png)
+![Boot, launcher and Settings on the compact touchscreen](docs/preview/interface.png)
 
 [Boot video](docs/preview/boot.mp4) · [Touchscreen programs](docs/UI.md) · [Remote](docs/UI.md#remote) · [V3 enclosure](cad/README.md) · [V2.2 archive](cad/legacy/README.md)
 
@@ -35,6 +35,8 @@ See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot 
 - Runtime discovery of SoapySDR hardware, classified as receive-capable,
   transmit-capable or full duplex — no vendor-specific logic outside the
   adapter layer.
+- [Devices](docs/UI.md#devices) shows radio capabilities, serial numbers and
+  independent RX and TX selections. [Watch a simulated scan](docs/preview/devices.mp4).
 - [Receiver corrections](docs/UI.md#receiver-corrections) in **Devices**.
   Automatic DC removal defaults on. Enable I/Q balance for mirror images
   or offset tuning to protect a wanted signal at the centre.
@@ -60,12 +62,6 @@ See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot 
 - Standalone Jam program: a dedicated transmitter (preset frequencies,
   waveform type, TX gain) with an always-on affected-bandwidth overlay and
   simultaneous FFT + waterfall.
-- Standalone Sentry program: a reactive (triggered) jammer that watches the
-  receiver for a transmission in a chosen window and, the instant the in-band
-  peak crosses a threshold, fires a timed jamming burst on the transmitter,
-  then holds off for a cooldown before re-arming — the classic RX → decision →
-  TX loop, with detection paused during each burst so it never re-triggers on
-  its own signal.
 - Standalone Repeater program: an in-memory store-and-forward relay. It listens
   on a channel, buffers the received IQ of each detected burst (power detector with
   hang time), band-limits it to a configurable capture range, then retransmits
@@ -74,11 +70,13 @@ See the [image guide](docs/PI_IMAGE.md) for requirements, checksums, first boot 
   range) are marked with a peak line and a toast. The receiver keeps running
   during the retransmit, so the FFT/waterfall show the replayed signal live —
   which needs a full-duplex device or a separate receiver and transmitter.
-- Debug program: A/B comparison of recordings with overlaid FFTs, offline
-  waterfall, side-by-side metadata, occupied bandwidth (99 %), mean/peak
-  power and peak offset measurements.
+- [Settings](docs/preview/dsi-settings.png) opens **Sessions** for recordings
+  and playback, **Debug** for A/B comparisons, and **About** for the version
+  and project details. Debug shows overlaid FFTs, an offline waterfall,
+  side-by-side metadata, occupied bandwidth (99 %), mean and peak power,
+  and peak offset measurements.
 - Fixed portrait touchscreen interface at 480 × 800 (DSI) or 320 × 480 (SPI).
-  The animated boot and 12-key launcher use a weathered radio-tower skyline,
+  The animated boot and nine-key launcher use a weathered radio-tower skyline,
   purple controls, teal receiver indicators and coral transmit warnings.
   Fonts and artwork are available offline.
 

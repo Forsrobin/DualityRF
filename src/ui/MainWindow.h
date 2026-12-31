@@ -20,7 +20,6 @@
 #include <memory>
 
 class QStackedWidget;
-class QTimer;
 
 namespace duality {
 
@@ -32,7 +31,6 @@ class ICaptureControls;
 class DevicesProgram;
 class FobProgram;
 class HomePage;
-class InfoProgram;
 class LookingPanel;
 class LookingProgram;
 class PlaybackPanel;
@@ -44,7 +42,6 @@ class ToastManager;
 class TransmitPanel;
 class JamProgram;
 class BeaconProgram;
-class SentryProgram;
 class RepeaterProgram;
 class RemoteProgram;
 class IdentifierProgram;
@@ -79,8 +76,8 @@ private:
     std::shared_ptr<ISDRDevice> remoteDevice(bool receive);
     void wireStandalonePrograms();
 
-    // Registers a program: adds a tile to the home grid and pushes `content`
-    // (wrapped in a back-bar) onto the stack. Returns the wrapped screen.
+    // All screens share navigation and device badges. Only programs get a home tile.
+    ProgramScreen *addScreen(const QString &name, QWidget *content, QWidget *backTarget);
     ProgramScreen *addProgram(const QString &name, Art::Glyph glyph,
                               QWidget *content);
 
@@ -120,17 +117,6 @@ private:
     void startBeacon();
     void stopBeacon();
 
-    // Standalone Sentry program: a reactive jammer. Arming starts an RX monitor;
-    // each detection frame is tested against the watch window/threshold, and a
-    // crossing fires a timed jamming burst on the transmitter (then a cooldown).
-    void startSentry();
-    void stopSentry();
-    // Evaluate one live detection frame from the sentry monitor.
-    void onSentrySpectrum(const QVector<float> &row);
-    // Fire / end one jamming burst.
-    void fireSentryBurst();
-    void endSentryBurst();
-
     // Standalone Repeater program: a store-and-forward relay. Arming starts the
     // repeater pipeline (RX -> detect -> buffer -> retransmit at an offset).
     void startRepeater();
@@ -159,7 +145,6 @@ private:
     SpectrumProcessor m_spectrumProcessor;
     SpectrumProcessor m_jamProcessor; // live spectrum for the Jam program monitor
     SpectrumProcessor m_beaconProcessor; // live spectrum for the Beacon monitor
-    SpectrumProcessor m_sentryProcessor; // detection spectrum for the Sentry
     SpectrumProcessor m_repeaterProcessor; // live spectrum for the Repeater
     SpectrumProcessor m_identifierProcessor; // detection spectrum for Identifier
     PeakDetector m_peakDetector;
@@ -180,7 +165,6 @@ private:
     CapturePipeline m_capture;
     CapturePipeline m_jamMonitor; // RX monitor feeding the Jam program's viz
     CapturePipeline m_beaconMonitor; // RX monitor feeding the Beacon's viz
-    CapturePipeline m_sentryMonitor; // RX monitor driving the Sentry detection
     CapturePipeline m_identifierMonitor; // RX monitor driving the Identifier
     RepeaterPipeline m_repeaterPipeline; // store-and-forward relay
     RemoteController m_remote;
@@ -199,29 +183,12 @@ private:
     QVector<WaterfallWidget *> m_waterfallViews;
     DebugProgram *m_debugProgram;
     QWidget *m_debugScreen = nullptr; // back-bar wrapper around the workspace
-    InfoProgram *m_infoProgram;
     JamProgram *m_jamProgram;
     QWidget *m_jamScreen = nullptr;    // back-bar wrapper around the Jam program
     bool m_jamActive = false;   // Jam program is transmitting
     BeaconProgram *m_beaconProgram = nullptr;
     QWidget *m_beaconScreen = nullptr; // back-bar wrapper around the Beacon
     bool m_beaconActive = false;       // Beacon program is transmitting
-    SentryProgram *m_sentryProgram = nullptr;
-    QWidget *m_sentryScreen = nullptr; // back-bar wrapper around the Sentry
-    bool m_sentryArmed = false;        // Sentry is watching for a trigger
-    // Reactive-jammer state machine: WatchSignal listens, Firing radiates a
-    // burst, Cooldown holds off before re-arming. Detection is ignored outside
-    // WatchSignal so the jammer never re-triggers on its own signal.
-    enum class SentryPhase { WatchSignal, Firing, Cooldown };
-    SentryPhase m_sentryPhase = SentryPhase::WatchSignal;
-    int m_sentryTriggerCount = 0;
-    StreamParams m_sentryParams;        // channel the sentry monitor/burst share
-    double m_sentryWatchCenterHz = 0.0; // detection window, latched at ARM
-    double m_sentryWatchHalfHz = 0.0;
-    float m_sentryThresholdDb = 0.0f;
-    std::shared_ptr<ISDRDevice> m_sentryTxDevice; // held open for fast bursts
-    QTimer *m_sentryBurstTimer = nullptr;    // ends the active burst
-    QTimer *m_sentryCooldownTimer = nullptr; // re-arms after the hold-off
     RepeaterProgram *m_repeaterProgram = nullptr;
     QWidget *m_repeaterScreen = nullptr; // back-bar wrapper around the Repeater
     bool m_repeaterActive = false;       // Repeater pipeline is running
@@ -249,7 +216,7 @@ private:
     CaptureProgram *m_captureProgram = nullptr;
     SessionList *m_captureSessionList = nullptr; // owned by m_captureProgram
 
-    // Full session manager, opened from the home grid or a session tile.
+    // Full session manager, opened from Settings or a session tile.
     SessionsProgram *m_sessionsProgram = nullptr;
     ProgramScreen *m_sessionsScreen = nullptr;
     QWidget *m_sessionsReturn = nullptr;

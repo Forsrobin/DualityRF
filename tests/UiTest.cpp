@@ -80,6 +80,23 @@ void preview(QWidget *widget, const QString &name)
         QVERIFY(widget->grab().save(dir + "/" + name + ".png"));
 }
 
+void checkFormFits(QWidget *page)
+{
+    for (auto *area : page->findChildren<QScrollArea *>()) {
+        if (area->isVisible()) {
+            QCOMPARE(area->verticalScrollBar()->maximum(), 0);
+            auto *view = area->viewport();
+            const auto fields = view->findChildren<QAbstractSpinBox *>();
+            QVERIFY(!fields.isEmpty());
+            for (auto *field : fields)
+                if (field->isVisible())
+                    QVERIFY(view->rect().contains(QRect(field->mapTo(view, QPoint()), field->size())));
+            return;
+        }
+    }
+    QFAIL("Expected a visible form");
+}
+
 void checkWidth(QWidget *page)
 {
     for (auto *area : page->findChildren<QScrollArea *>()) {
@@ -204,6 +221,8 @@ private slots:
         QVERIFY(list);
         QTRY_COMPARE(list->count(), 9);
         QCOMPARE(list->horizontalScrollBar()->maximum(), 0);
+        if (!Theme::kSpi)
+            QTRY_COMPARE(list->verticalScrollBar()->maximum(), 0); // all nine sessions fit
         QVERIFY(list->item(0)->text().contains("001"));
         QVERIFY(list->item(0)->text().contains("3 recordings"));
         QVERIFY(!list->item(1)->text().contains("001"));
@@ -414,6 +433,11 @@ private slots:
         QSignalSpy changes(&frequency, &QDoubleSpinBox::valueChanged);
         tap(&frequency, frequency.rect().center());
         QVERIFY(pad.isVisible() && pad.y() > frequency.geometry().bottom());
+        if (!Theme::kSpi) {
+            QVERIFY(pad.height() <= 280);
+            auto *key = button(&pad, "8");
+            QVERIFY(key && key->height() >= 48);
+        }
         press("8");
         press("6");
         press("8");
@@ -553,40 +577,183 @@ private slots:
     {
         DeviceManager manager;
         DevicesProgram page(&manager);
-        page.setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight - Theme::px(80));
+        page.setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight - Theme::kBarHeight - 26);
         page.show();
-        auto *open = page.findChild<QPushButton *>("rxCorrections");
-        QVERIFY(open);
-        QVERIFY(page.rxCorrections().removeDc);
-        QVERIFY(!page.rxCorrections().balanceIq && !page.rxCorrections().offsetTuning);
-
-        for (const bool save : {false, true}) {
-            QTimer::singleShot(0, &page, [save] {
-                auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-                QVERIFY(dialog);
-                QTimer::singleShot(3000, dialog, &QDialog::reject);
-                QVERIFY(dialog->width() <= Theme::kDisplayWidth && dialog->height() <= Theme::kDisplayHeight);
-                preview(dialog, "corrections");
-                auto *dc = button(dialog, "Remove DC offset");
-                auto *iq = button(dialog, "Balance I/Q");
-                auto *shift = button(dialog, "Offset tuning");
-                QVERIFY(dc && iq && shift);
-                QVERIFY(dc->isChecked() && !iq->isChecked() && !shift->isChecked());
-                iq->click();
-                shift->click();
-                auto *action = button(dialog, save ? "SAVE" : "CANCEL");
-                QVERIFY(action && dialog->rect().contains(action->geometry()));
-                action->click();
-            });
-            tap(open);
-            QCOMPARE(page.rxCorrections().balanceIq, save);
-            QCOMPARE(page.rxCorrections().offsetTuning, save);
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        auto *dc = button(&page, "Remove DC offset");
+        auto *iq = button(&page, "Balance I/Q");
+        auto *shift = button(&page, "Offset tuning");
+        QVERIFY(dc && iq && shift);
+        QVERIFY(dc->isChecked() && !iq->isChecked() && !shift->isChecked());
+        for (auto *key : {dc, iq, shift}) {
+            QVERIFY(page.rect().contains(QRect(key->mapTo(&page, QPoint()), key->size())));
+            tap(key, key->rect().center());
+            QVERIFY(!QApplication::activeModalWidget());
         }
-        checkWidth(&page);
-        QVERIFY(open->sizeHint().width() <= open->width());
         DevicesProgram restored(&manager);
-        QVERIFY(restored.rxCorrections().removeDc && restored.rxCorrections().balanceIq &&
-                restored.rxCorrections().offsetTuning);
+        for (auto *view : {&page, &restored}) {
+            QVERIFY(!view->rxCorrections().removeDc);
+            QVERIFY(view->rxCorrections().balanceIq && view->rxCorrections().offsetTuning);
+        }
+        QSettings().remove("devices");
+    }
+
+    void deviceDiscovery()
+    {
+        // Drive the discovery signals without starting a hardware scan.
+        DeviceManager manager;
+        auto *page = new DevicesProgram(&manager);
+        ProgramScreen screen("DEVICES", page);
+        screen.setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight - (Theme::kSpi ? 20 : 26));
+        connect(page, &DevicesProgram::selectionChanged, &screen, [&] {
+            screen.setRxName(page->selectedRx() ? page->selectedRx()->displayName() : QString());
+            screen.setTxName(page->selectedTx() ? page->selectedTx()->displayName() : QString());
+        });
+        screen.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&screen));
+        auto *scan = page->findChild<QPushButton *>("deviceScan");
+        auto *sweep = page->findChild<QWidget *>("radioSweep");
+        auto *rx = page->findChild<QWidget *>("receivers");
+        auto *tx = page->findChild<QWidget *>("transmitters");
+        auto *scroll = page->findChild<QScrollArea *>();
+        QVERIFY(scan && sweep && rx && tx && scroll);
+        QVERIFY(!scroll->isVisible());
+        emit manager.scanStarted();
+        QVERIFY(!scan->isEnabled());
+        const auto first = sweep->grab().toImage();
+        QTest::qWait(150);
+        QVERIFY(first != sweep->grab().toImage());
+        preview(&screen, "devices-scanning");
+        screen.hide();
+        QVERIFY(!sweep->findChild<QTimer *>()->isActive());
+        screen.show();
+        QVERIFY(sweep->findChild<QTimer *>()->isActive());
+        emit manager.devicesChanged({});
+        QTest::qWait(80);
+        QVERIFY(scan->isEnabled() && !scroll->isVisible());
+        auto *timer = sweep->findChild<QTimer *>();
+        QVERIFY(timer && timer->isActive());
+        QTRY_VERIFY_WITH_TIMEOUT(!timer->isActive(), 2000);
+        const auto idle = sweep->grab().toImage();
+        QTest::qWait(80);
+        QCOMPARE(idle, sweep->grab().toImage());
+        preview(&screen, "devices-empty");
+
+        const DeviceInfo rtl{"rtlsdr", "RTL-SDR Blog V3", "00000001", true, false, {}};
+        const DeviceInfo hack{"hackrf", "HackRF One", "0000000000000000a81c64dc312c5e1b",
+                              true, true, {}};
+        emit manager.devicesChanged({rtl, hack});
+        QTest::qWait(230);
+        QVERIFY(scroll->isVisible());
+        QVERIFY(!page->selectedRx() && !page->selectedTx());
+        QVERIFY(button(rx, rtl.label) && !button(tx, rtl.label));
+        QVERIFY(button(rx, hack.label) && button(tx, hack.label));
+        preview(&screen, "devices-found");
+        checkWidth(page);
+        auto *receiver = button(rx, rtl.label);
+        const auto unselected = receiver->grab().toImage();
+        tap(receiver, receiver->rect().center());
+        QVERIFY(receiver->isChecked() && receiver->grab().toImage() != unselected);
+        QVERIFY(page->selectedRx() && !page->selectedTx());
+        page->focusTransmitter();
+        auto *transmitter = button(tx, hack.label);
+        tap(transmitter, transmitter->rect().center());
+        QVERIFY(transmitter->isChecked() && !button(rx, hack.label)->isChecked());
+        QVERIFY(page->selectedRx() && page->selectedTx());
+        QCOMPARE(page->selectedRx()->serial, rtl.serial);
+        QCOMPARE(page->selectedTx()->serial, hack.serial);
+        preview(&screen, "devices-selected");
+
+        emit manager.scanStarted();
+        QVERIFY(!receiver->isEnabled() && !scan->isEnabled());
+        preview(&screen, "devices-rescan");
+        DeviceInfo duplicate = rtl;
+        duplicate.serial = "00000002";
+        emit manager.devicesChanged({hack, duplicate, rtl});
+        QTest::qWait(50);
+        QVERIFY(page->selectedRx() && page->selectedTx());
+        QCOMPARE(page->selectedRx()->serial, rtl.serial);
+        QCOMPARE(page->selectedTx()->serial, hack.serial);
+        page->focusTransmitter();
+        tap(button(tx, "CLEAR"));
+        QVERIFY(page->selectedRx() && !page->selectedTx());
+        emit manager.devicesChanged({duplicate});
+        QTest::qWait(230);
+        QVERIFY(!page->selectedRx() && !page->selectedTx());
+        preview(&screen, "devices-rx-only");
+
+        DeviceInfo other{"test", QString(96, 'W'), QString(90, '7'), false, true, {}};
+        QVector<DeviceInfo> many(15, rtl);
+        many.append(other);
+        emit manager.devicesChanged(many);
+        QTest::qWait(80);
+        checkWidth(page);
+        QVERIFY(page->selectedRx() && !page->selectedTx());
+        QVERIFY(button(tx, other.label) && !button(rx, other.label));
+        const auto position = button(page, "Balance I/Q")->mapTo(page, QPoint());
+        page->focusTransmitter();
+        QVERIFY(scroll->verticalScrollBar()->value() > 0);
+        auto *last = button(tx, other.label);
+        QVERIFY(scroll->viewport()->rect().contains(last->mapTo(scroll->viewport(), last->rect().center())));
+        QCOMPARE(button(page, "Balance I/Q")->mapTo(page, QPoint()), position);
+        page->focusReceiver();
+        QCOMPARE(scroll->verticalScrollBar()->value(), 0);
+        emit manager.devicesChanged({});
+        QVERIFY(!page->selectedRx() && !page->selectedTx());
+        QSettings().remove("devices");
+    }
+
+    void launcherOverflow()
+    {
+        HomePage home;
+        home.setFixedSize(Theme::kDisplayWidth, Theme::kDisplayHeight);
+        QList<QAbstractButton *> tiles;
+        for (int i = 0; i < 9; ++i)
+            tiles.append(home.addProgram(QString::number(i + 1), Art::Glyph::Capture));
+        home.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&home));
+        auto *scroll = home.findChild<QScrollArea *>("launcherScroll");
+        QVERIFY(scroll);
+        auto *viewport = scroll->viewport();
+        const auto first = tiles.front()->geometry();
+        const int gap = tiles[1]->x() - first.right() - 1;
+        QCOMPARE(gap, Theme::kSpi ? 4 : 8);
+        QCOMPARE(tiles[4]->y() - first.bottom() - 1, gap);
+        QCOMPARE(tiles[8]->y() - tiles[4]->geometry().bottom() - 1, gap);
+        for (int i = 9; i < 16; ++i)
+            tiles.append(home.addProgram(QString::number(i + 1), Art::Glyph::Capture));
+        QTRY_VERIFY(tiles.last()->isVisible());
+        QCOMPARE(tiles.front()->geometry(), first);
+        QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
+        for (int i = 0; i < tiles.size(); ++i) {
+            QCOMPARE(tiles[i]->x(), tiles[i % 4]->x());
+            if (i >= 4)
+                QCOMPARE(tiles[i]->y() - tiles[i - 4]->geometry().bottom() - 1, gap);
+            if (i % 4)
+                QCOMPARE(tiles[i]->x() - tiles[i - 1]->geometry().right() - 1, gap);
+            QVERIFY(qAbs(tiles[i]->height() - first.height()) <= 1);
+            QVERIFY(viewport->rect().contains(tiles[i]->geometry()));
+        }
+        preview(&home, "full-grid");
+
+        home.addProgram("17", Art::Glyph::Capture);
+        QTRY_VERIFY(scroll->verticalScrollBar()->maximum() > 0);
+        QVERIFY(qAbs(tiles.front()->height() - first.height()) <= 1);
+        auto *settings = button(&home, "SETTINGS");
+        QVERIFY(settings);
+        const auto before = settings->geometry();
+        const int start = viewport->height() * 3 / 4;
+        auto *device = QTest::createTouchDevice();
+        auto swipe = QTest::touchEvent(viewport, device, false);
+        swipe.press(0, {60, start}, viewport).commit();
+        for (int n = 1; n <= 6; ++n) {
+            QTest::qWait(18);
+            swipe.move(0, {60, start - 24 * n}, viewport).commit();
+        }
+        swipe.release(0, {60, start - 144}, viewport).commit();
+        QTRY_VERIFY(scroll->verticalScrollBar()->value() > 0);
+        QScroller::scroller(viewport)->stop();
+        QCOMPARE(settings->geometry(), before);
     }
 
     void navigation()
@@ -628,37 +795,63 @@ private slots:
         QTest::qWait(200);
         preview(&window, "home");
         const auto tiles = home->findChildren<QAbstractButton *>("programKey");
-        QCOMPARE(tiles.size(), 13);
-        QVERIFY(button(home, "MORSE") && button(home, "REMOTE"));
+        const QStringList programs{"DEVICES", "FOB", "CAPTURE", "REMOTE", "LOOKING",
+                                   "JAM", "MORSE", "REPEATER", "IDENTIFIER"};
+        QCOMPARE(tiles.size(), programs.size());
+        for (const auto &name : programs)
+            QVERIFY2(button(home, name), qPrintable(name));
         auto *scroll = home->findChild<QScrollArea *>("launcherScroll");
-        QVERIFY(scroll && scroll->verticalScrollBar()->maximum() > 0);
+        QVERIFY(scroll);
+        QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
         QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
-        QCOMPARE(tiles[0]->y(), tiles[2]->y());
-        QCOMPARE(tiles[0]->x(), tiles[3]->x());
+        QCOMPARE(tiles[0]->y(), tiles[3]->y());
+        QCOMPARE(tiles[0]->x(), tiles[4]->x());
+        QCOMPARE(tiles[0]->x(), tiles[8]->x());
+        QVERIFY(tiles[4]->y() > tiles[3]->y());
         auto *viewport = scroll->viewport();
-        const int start = viewport->height() * 3 / 4;
-        auto *device = QTest::createTouchDevice();
-        auto swipe = QTest::touchEvent(viewport, device, false);
-        swipe.press(0, {60, start}, viewport).commit();
-        for (int n = 1; n <= 6; ++n) {
-            QTest::qWait(18);
-            swipe.move(0, {60, start - 24 * n}, viewport).commit();
-        }
-        swipe.release(0, {60, start - 144}, viewport).commit();
-        QTRY_VERIFY(scroll->verticalScrollBar()->value() > 0);
-        QScroller::scroller(viewport)->stop();
-        QCOMPARE(stack->currentWidget(), home);
-        scroll->verticalScrollBar()->setValue(0);
         for (auto *tile : tiles) {
-            scroll->ensureWidgetVisible(tile, 0, 0);
-            QCoreApplication::processEvents();
             const auto mapped = tile->mapTo(viewport, QPoint());
             QVERIFY(viewport->rect().contains(QRect(mapped, tile->size())));
-            if (tile == tiles.last())
-                preview(&window, "more");
             for (auto *other : tiles)
                 if (other != tile)
                     QVERIFY(!tile->geometry().intersects(other->geometry()));
+        }
+
+        auto *settingsKey = button(home, "SETTINGS");
+        auto *exitKey = button(home, "EXIT");
+        QVERIFY(settingsKey && exitKey);
+        QVERIFY(settingsKey->height() >= Theme::kControlHeight);
+        QCOMPARE(settingsKey->height(), exitKey->height());
+        QVERIFY(!settingsKey->geometry().intersects(exitKey->geometry()));
+        tap(settingsKey, settingsKey->rect().center());
+        auto *settings = qobject_cast<ProgramScreen *>(stack->currentWidget());
+        QVERIFY(settings);
+        QCOMPARE(settings->findChild<QLabel *>("programTitle")->text(), "SETTINGS");
+        QCOMPARE(settings->findChild<QWidget *>("programBar")->height(), Theme::kSpi ? 40 : 46);
+        QVERIFY(!window.statusBar()->isVisible());
+        checkWidth(settings);
+        preview(&window, "settings");
+        auto routes = tiles;
+        for (const auto *name : {"SESSIONS", "DEBUG", "ABOUT"}) {
+            auto *row = button(settings, name);
+            QVERIFY(row && row->height() >= Theme::px(48));
+            QVERIFY(settings->rect().contains(QRect(row->mapTo(settings, QPoint()), row->size())));
+            routes.append(row);
+        }
+        tap(settings->findChild<DeviceBadge *>());
+        QVERIFY(stack->currentWidget()->findChild<DevicesProgram *>());
+        tap(stack->currentWidget()->findChild<QToolButton *>("backButton"));
+        QCOMPARE(stack->currentWidget(), settings);
+        tap(settings->findChild<QToolButton *>("backButton"));
+        QCOMPARE(stack->currentWidget(), home);
+
+        auto *device = QTest::createTouchDevice();
+        for (auto *tile : routes) {
+            const bool nested = settings->isAncestorOf(tile);
+            if (nested) {
+                tap(settingsKey);
+                QCOMPARE(stack->currentWidget(), settings);
+            }
             if (tile->text() == "REMOTE") {
                 // A short touch in the same scroll area must still open a program.
                 const auto center = tile->mapTo(viewport, tile->rect().center());
@@ -667,7 +860,7 @@ private slots:
                 QTRY_VERIFY(stack->currentWidget() != home);
                 QTest::qWait(200);
             } else {
-                tap(tile, QPoint(10, 8)); // top of the printed number
+                tap(tile, nested ? tile->rect().center() : QPoint(10, 8));
             }
             auto *page = qobject_cast<ProgramScreen *>(stack->currentWidget());
             QVERIFY(page);
@@ -681,13 +874,13 @@ private slots:
             if (!Theme::kSpi) {
                 for (auto *b : page->findChildren<QAbstractButton *>()) {
                     if (b->isVisible() && !b->text().isEmpty())
-                        QVERIFY2(b->height() >= 48, qPrintable(b->text()));
+                        QVERIFY2(b->height() >= Theme::kControlHeight, qPrintable(b->text()));
                 }
                 for (auto *box : page->findChildren<QAbstractSpinBox *>()) {
                     if (!box->isVisible())
                         continue;
                     auto *editor = box->findChild<QLineEdit *>();
-                    QVERIFY(editor && box->height() >= 48);
+                    QVERIFY(editor && box->height() >= Theme::kControlHeight);
                     QVERIFY2(editor->fontMetrics().horizontalAdvance(box->text()) <= editor->width(),
                              qPrintable(box->text()));
                 }
@@ -826,25 +1019,22 @@ private slots:
                 QVERIFY(button(page, "TABLE LAMP"));
                 QCOMPARE(store.listSessionDirs().size(), 1);
             }
+            if (!Theme::kSpi && tile->text() == "LOOKING") {
+                auto *plot = page->findChild<SpectrumWidget *>();
+                auto *toggle = button(page, "Peak detection");
+                QVERIFY(plot && toggle);
+                const int initial = plot->height();
+                tap(toggle, QPoint(10, toggle->height() / 2));
+                QVERIFY(plot->height() < initial);
+                tap(toggle, QPoint(10, toggle->height() / 2));
+                QCOMPARE(plot->height(), initial);
+            }
             if (tile->text() == "FOB") {
+                if (!Theme::kSpi)
+                    checkFormFits(page);
                 tap(button(page, "CONCURRENT TX"));
                 preview(&window, "concurrent");
                 checkWidth(page);
-                tap(button(page, "SESSIONS"));
-                checkWidth(page);
-                auto *list = page->findChild<SessionList *>();
-                QVERIFY(list && list->isVisible());
-                auto *rows = list->findChild<QListWidget *>();
-                QVERIFY(rows && rows->isVisible());
-                QCOMPARE(rows->count(), 1);
-                QTest::mouseClick(rows->viewport(), Qt::LeftButton, Qt::NoModifier,
-                                  rows->visualItemRect(rows->item(0)).center());
-                QTest::qWait(200);
-                QVERIFY(stack->currentWidget()->findChild<SessionsProgram *>());
-                QVERIFY(button(stack->currentWidget(), "‹ Sessions"));
-                tap(stack->currentWidget()->findChild<QToolButton *>("backButton"));
-                QCOMPARE(stack->currentWidget(), page);
-                QVERIFY(rows->isVisible());
             }
             if (page->findChild<CaptureProgram *>()) {
                 tap(page->findChild<DeviceBadge *>());
@@ -852,8 +1042,20 @@ private slots:
                 tap(stack->currentWidget()->findChild<QToolButton *>("backButton"));
                 QCOMPARE(stack->currentWidget(), page);
                 auto *fields = page->findChild<CaptureProgram *>();
-                fields->findChild<QComboBox *>()->setCurrentIndex(1);
+                auto *mode = fields->findChild<QComboBox *>();
+                const int manualHeight = fields->spectrumView()->height();
+                mode->setCurrentIndex(1);
                 QTest::qWait(50);
+                if (!Theme::kSpi) {
+                    checkFormFits(page);
+                    QVERIFY(fields->spectrumView()->height() >= 180);
+                    QVERIFY(manualHeight > fields->spectrumView()->height() + 100);
+                    mode->setCurrentIndex(0);
+                    QTRY_COMPARE(fields->spectrumView()->height(), manualHeight);
+                    mode->setCurrentIndex(1);
+                    QTRY_VERIFY(fields->spectrumView()->height() < manualHeight);
+                }
+                preview(&window, "capture-auto");
                 checkWidth(page);
                 auto *spin = fields->findChild<QDoubleSpinBox *>();
                 QVERIFY(spin);
@@ -872,8 +1074,23 @@ private slots:
                 QCOMPARE(spin->value(), 7.);
                 tap(button(page, "WATERFALL"));
                 QVERIFY(page->findChild<WaterfallWidget *>()->isVisible());
+            }
+            if (tile->text() == "FOB" || page->findChild<CaptureProgram *>()) {
                 tap(button(page, "SESSIONS"));
                 checkWidth(page);
+                auto *list = page->findChild<SessionList *>();
+                QVERIFY(list && list->isVisible());
+                auto *rows = list->findChild<QListWidget *>();
+                QVERIFY(rows && rows->isVisible());
+                QCOMPARE(rows->count(), 1);
+                QTest::mouseClick(rows->viewport(), Qt::LeftButton, Qt::NoModifier,
+                                  rows->visualItemRect(rows->item(0)).center());
+                QTest::qWait(200);
+                QVERIFY(stack->currentWidget()->findChild<SessionsProgram *>());
+                QVERIFY(button(stack->currentWidget(), "‹ Sessions"));
+                tap(stack->currentWidget()->findChild<QToolButton *>("backButton"));
+                QCOMPARE(stack->currentWidget(), page);
+                QVERIFY(rows->isVisible());
             }
             if (page->findChild<SessionsProgram *>()) {
                 tap(button(page, "NEW SESSION"));
@@ -900,6 +1117,10 @@ private slots:
                 tap(button(page, "‹ Sessions"));
             }
             tap(page->findChild<QToolButton *>("backButton"), QPoint(19, 9));
+            if (nested) {
+                QCOMPARE(stack->currentWidget(), settings);
+                tap(settings->findChild<QToolButton *>("backButton"));
+            }
             QCOMPARE(stack->currentWidget(), home);
             QVERIFY(!window.statusBar()->isVisible());
         }

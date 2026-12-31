@@ -20,8 +20,7 @@ ProgramInfo::ProgramInfo(QWidget *parent) : QToolButton(parent) {
   setCursor(Qt::PointingHandCursor);
   setToolTip(tr("About this program"));
   setAccessibleName(toolTip());
-  const int side = Theme::kSpi ? 30 : 48;
-  setFixedSize(side, side);
+  setFixedSize(Theme::kControlHeight, Theme::kControlHeight);
   hide();
   connect(this, &QToolButton::clicked, this, &ProgramInfo::openDialog);
 }

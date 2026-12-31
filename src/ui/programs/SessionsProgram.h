@@ -20,7 +20,7 @@ class SessionList;
 
 // Full session manager: browse every session, drill into one to see its
 // recordings, read a recording's metadata, replay it, and delete recordings or
-// whole sessions. Opened from the home grid (at the list) or from a FOB/CAPTURE
+// whole sessions. Opened from Settings (at the list) or from a FOB/CAPTURE
 // session tile (jumped straight to that session). Playback runs through the
 // shell's shared pipeline via the embedded PlaybackPanel.
 class SessionsProgram : public QWidget {

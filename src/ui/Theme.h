@@ -42,8 +42,13 @@ inline const int kDisplayHeight = kSpi ? 480 : 800;
 inline const int kDialogWidth = kSpi ? 300 : 448;
 inline const int kDialogHeight = kSpi ? 440 : 736;
 
-// 320-unit artwork and icons share the same aspect ratio on both panels.
-inline int px(int units) { return kSpi ? units : (3 * units + 1) / 2; }
+inline const int kBarHeight = kSpi ? 40 : 46;
+inline const int kControlHeight = kSpi ? 30 : 38;
+
+// UI density is independent of panel resolution. DSI controls use 75% of
+// the full-width artwork scale (1.5 × 0.75), rounded to native pixels.
+inline int px(int units) { return kSpi ? units : (9 * units + 4) / 8; }
+inline int artPx(int units) { return (kDisplayWidth * units + 160) / 320; }
 
 inline constexpr float kMinDb = -110.0f;
 inline constexpr float kMaxDb = 0.0f;

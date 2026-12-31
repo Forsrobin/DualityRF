@@ -36,6 +36,24 @@ QPixmap icon(Glyph glyph, int size, const QColor &color)
         for (int x : {12, 16, 20})
             p.drawLine(x, 22, x, 24);
         break;
+    case Glyph::UsbStick:
+        p.drawRoundedRect(9, 8, 14, 18, 2, 2);
+        p.drawRect(12, 2, 8, 6);
+        p.drawLine(13, 26, 13, 30);
+        p.drawLine(19, 26, 19, 30);
+        disk(16, 13, 1.5);
+        p.drawLine(13, 21, 19, 21);
+        break;
+    case Glyph::RadioBoard:
+        p.drawRoundedRect(3, 7, 26, 19, 2, 2);
+        for (int x : {7, 16, 25})
+            p.drawLine(x, 3, x, 7);
+        p.drawRect(8, 12, 8, 8);
+        p.drawLine(21, 13, 24, 13);
+        p.drawLine(21, 18, 24, 18);
+        p.drawLine(10, 26, 10, 29);
+        p.drawLine(22, 26, 22, 29);
+        break;
     case Glyph::Remote:
         p.drawRoundedRect(9, 9, 14, 21, 3, 3);
         for (int x : {13, 19})
@@ -92,11 +110,15 @@ QPixmap icon(Glyph glyph, int size, const QColor &color)
         line({{10, 29}, {16, 12}, {22, 29}});
         p.drawLine(12, 25, 20, 25);
         break;
-    case Glyph::Sentry:
-        line({{16, 2}, {28, 6}, {26, 18}, {22, 25}, {16, 30},
-              {10, 25}, {6, 18}, {4, 6}, {16, 2}});
-        p.setBrush(color);
-        p.drawPolygon(QPolygonF{{18, 8}, {12, 16}, {16, 16}, {14, 22}, {20, 13}, {16, 13}});
+    case Glyph::Settings:
+        p.drawEllipse(QPoint(16, 16), 10, 10);
+        p.drawEllipse(QPoint(16, 16), 4, 4);
+        p.setPen(QPen(color, 4, Qt::SolidLine, Qt::FlatCap));
+        p.translate(16, 16);
+        for (int i = 0; i < 8; ++i) {
+            p.drawLine(0, -10, 0, -14);
+            p.rotate(45);
+        }
         break;
     case Glyph::Repeater:
         for (int i = 0; i < 2; ++i) {
@@ -259,10 +281,13 @@ QPixmap landscape(bool portrait)
 {
     const int h = portrait ? 300 : 82;
     const int ground = h - (portrait ? 38 : 8);
-    const int x = portrait ? 160 : 251;
-    QPixmap image(Theme::kDisplayWidth, Theme::px(h));
+    const int height = portrait ? Theme::artPx(h) : Theme::px(h);
+    // Widen the skyline for the shorter header without flattening the moon or mast.
+    const int w = qRound(Theme::kDisplayWidth * double(h) / height);
+    const int x = portrait ? 160 : w - 69;
+    QPixmap image(Theme::kDisplayWidth, height);
     QPainter p(&image);
-    p.setWindow(0, 0, 320, h);
+    p.setWindow(0, 0, w, h);
     QRandomGenerator rng(158);
     QLinearGradient sky(0, 0, 0, h);
     sky.setColorAt(0, QColor(portrait ? "#342158" : "#9254df"));
@@ -276,7 +301,7 @@ QPixmap landscape(bool portrait)
     const int radius = portrait ? 90 : 33;
     p.drawEllipse(QPoint(x + (portrait ? 0 : 6), ground - radius - 4), radius, radius);
     for (int i = 0; i < h; ++i)
-        p.fillRect(rng.bounded(320), rng.bounded(h), rng.bounded(55), rng.bounded(1, 4),
+        p.fillRect(rng.bounded(w), rng.bounded(h), rng.bounded(55), rng.bounded(1, 4),
                    QColor(63, 23, 118, rng.bounded(4, 34)));
 
     // Three layers of distant mountains, broken concrete and debris.
@@ -286,7 +311,7 @@ QPixmap landscape(bool portrait)
         p.setPen(Qt::NoPen);
         p.setBrush(ink);
         QPolygonF ridge{{0., double(h)}};
-        for (int i = 0; i <= 320; i += 2) {
+        for (int i = 0; i <= w; i += 2) {
             const double level = portrait ? 1. : qBound(.17, (i - 120) / 88., 1.);
             const double peaks = 8 + 5 * std::sin(i / 19. + layer) + 2 * std::cos(i / 6.);
             const double y = ground + layer * 3 - level * (peaks * (2 - layer) *
@@ -298,11 +323,11 @@ QPixmap landscape(bool portrait)
                 p.fillRect(QRectF(i + 2, y - height - 4, 1, 6), ink);
             }
         }
-        ridge << QPointF(320, h);
+        ridge << QPointF(w, h);
         p.drawPolygon(ridge);
         if (layer == 1) {
-            mast(p, portrait ? 69 : 198, ground, portrait ? 1.22 : .54, ink);
-            mast(p, portrait ? 278 : 306, ground, portrait ? 1.0 : .68, ink);
+            mast(p, portrait ? 69 : 198 + (w - 320) / 2, ground, portrait ? 1.22 : .54, ink);
+            mast(p, portrait ? 278 : w - 14, ground, portrait ? 1.0 : .68, ink);
         }
     }
     mast(p, x, ground + 4, portrait ? 2.9 : 1., Theme::base);
@@ -333,7 +358,7 @@ QPixmap banner()
 {
     auto image = landscape(false);
     QPainter p(&image);
-    p.setWindow(0, 0, 320, 82);
+    p.setWindow(0, 0, qRound(image.width() * 82. / image.height()), 82);
     wordmark(p, {12, 14, 171, 29}, Theme::base);
     p.setPen(Theme::base);
     QFont label = Theme::display(11);

@@ -21,7 +21,7 @@ namespace duality {
 namespace {
 
 // Height of the pad as a slice of the (fixed-size) host window.
-constexpr double kHeightFraction = 0.45;
+const double kHeightFraction = Theme::kSpi ? 0.45 : 0.35;
 
 // Plain numeric text (no prefix/suffix) for a spin box's current value, with
 // trailing zeros trimmed so the buffer starts clean and editable.

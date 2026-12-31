@@ -46,7 +46,7 @@ void apply(QApplication &app)
         QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/%1.ttf").arg(QLatin1String(name)));
 
     QFont font(QStringLiteral("Noto Sans"));
-    font.setPixelSize(kSpi ? 12 : 17);
+    font.setPixelSize(kSpi ? 12 : 13);
     font.setWeight(QFont::Medium);
     app.setFont(font);
     QPalette palette;
@@ -68,7 +68,6 @@ QWidget { font-family: "Noto Sans"; font-weight: 500; font-size: 12px; selection
 QLabel { background: transparent; color: @paper; }
 QLabel[role="muted"] { color: @muted; }
 #clockReadout { font-family: "Noto Sans Mono"; font-size: 13px; }
-#versionLabel { font-family: "Noto Sans Mono"; font-size: 11px; }
 QLabel[role="title"] { color: @accent; font-size: 15px; font-weight: 800; }
 QLabel[role="section"], QLabel[role="rx"], QLabel[role="tx"] {
     color: @accent; font-weight: 800; margin-top: 4px; padding: 3px 1px;
@@ -88,7 +87,7 @@ QLabel[role="lamp"]:disabled { background: @panel; color: @muted; }
 #touchFiles::item { min-height: 34px; padding-left: 5px; }
 #touchFiles::item:selected { background: @selection; color: @accent; }
 #helpBody { font-size: 13px; }
-#sentryStatus, #repeaterStatus {
+#repeaterStatus {
     color: @accent; background: @panel; font-family: "Noto Sans Mono"; padding: 3px;
 }
 QPushButton, QToolButton {
@@ -109,10 +108,9 @@ QPushButton:pressed, QToolButton:pressed, QPushButton[role]:pressed,
 QPushButton:disabled, QToolButton:disabled {
     color: #868693; background: #1d1d25; border: 1px solid #363642;
 }
-#deviceRow { text-align: left; padding: 8px; }
-#deviceRow:checked { background: #2c2d39; color: @paper; border: 1px solid @edge; border-left: 4px solid @accent; }
-#deviceRow[role="rx"]:checked { border-left-color: @rx; }
-#deviceRow[role="tx"]:checked { border-left-color: @tx; }
+#deviceScanTitle { font-weight: 800; font-size: 15px; }
+#deviceScanHint, #deviceNote { color: @muted; font-size: 11px; }
+#deviceClear { font-size: 11px; padding: 3px 8px; }
 #scanStart { font-size: 17px; padding: 12px; }
 #panelTabBar, #vizSwitchRow { background: @panel; border-bottom: 1px solid @edge; }
 #panelTabBar QPushButton, #vizSwitchRow QPushButton {
@@ -183,40 +181,41 @@ QStatusBar { border-top: 1px solid @edge; color: @paper; background: @panel; fon
 #NumpadOverlay #cancelKey { font-size: 12px; padding: 2px; }
 #NumpadHeader #newValue[role="invalid"] { color: @tx; }
 )");
-    // The DSI panel is finger-operated. Give controls a 48 px hit area
-    // including padding and borders, keeping the plot and separator lines crisp.
+    // Keep 38 px DSI controls including padding and borders. Only the
+    // chrome scales down. Plots still sample the full native pixel grid.
     if (!kSpi) {
         sheet += QStringLiteral(R"(
-QWidget { font-size: 17px; }
-#clockReadout { font-size: 19px; }
-#versionLabel, QStatusBar { font-size: 16px; }
-QStatusBar { min-height: 32px; }
-QLabel[role="title"], #infoHeader QLabel, #touchDialog QLabel[role="section"] { font-size: 22px; }
-#programTitle { font-size: 20px; }
-#helpBody { font-size: 18px; }
+QWidget { font-size: 13px; }
+#clockReadout { font-size: 15px; }
+QStatusBar { font-size: 12px; min-height: 24px; }
+QLabel[role="title"], #infoHeader QLabel, #touchDialog QLabel[role="section"] { font-size: 17px; }
+#programTitle { font-size: 15px; }
+#deviceScanTitle { font-size: 19px; }
+#deviceScanHint, #deviceNote { font-size: 13px; }
+#deviceClear { font-size: 12px; padding: 6px 12px; }
+#helpBody { font-size: 14px; }
 QPushButton, QComboBox, QLineEdit, QAbstractSpinBox {
-    padding: 8px 10px; min-height: 30px;
+    padding: 6px 8px; min-height: 24px;
 }
-#touchDialog QPushButton { min-height: 32px; }
-#touchFiles::item, QComboBox QAbstractItemView::item { min-height: 50px; }
-#scanStart { font-size: 23px; }
+#touchDialog QPushButton { min-height: 26px; }
+#touchFiles::item, QComboBox QAbstractItemView::item { min-height: 38px; }
+#scanStart { font-size: 18px; padding: 8px; }
 #panelTabBar QPushButton, #vizSwitchRow QPushButton {
-    font-size: 16px; min-height: 35px; padding: 5px 6px;
+    font-size: 12px; min-height: 27px; padding: 4px 5px;
 }
-QComboBox { padding-right: 50px; }
-QComboBox::drop-down { width: 46px; }
-QComboBox::down-arrow { width: 16px; height: 11px; }
-QAbstractSpinBox { padding: 8px 6px; }
-QAbstractSpinBox::down-button, QAbstractSpinBox::up-button { width: 46px; height: 46px; }
-QAbstractSpinBox::down-arrow, QAbstractSpinBox::up-arrow { width: 16px; height: 12px; }
-QCheckBox { min-height: 48px; spacing: 12px; }
-QCheckBox::indicator { width: 26px; height: 26px; }
-QCheckBox::indicator:checked { width: 18px; height: 18px; border-width: 5px; }
-QScrollBar:vertical { width: 18px; }
-QScrollBar::handle { min-height: 48px; }
-#NumpadOverlay QPushButton { font-size: 23px; }
-#NumpadOverlay #cancelKey { font-size: 17px; }
-#NumpadHeader QLabel { font-size: 18px; }
+QComboBox { padding-right: 40px; }
+QComboBox::drop-down { width: 36px; }
+QComboBox::down-arrow { width: 12px; height: 8px; }
+QAbstractSpinBox { padding: 6px 5px; }
+QAbstractSpinBox::down-button, QAbstractSpinBox::up-button { width: 36px; height: 36px; }
+QAbstractSpinBox::down-arrow, QAbstractSpinBox::up-arrow { width: 12px; height: 9px; }
+QCheckBox { min-height: 38px; spacing: 9px; }
+QCheckBox::indicator { width: 20px; height: 20px; }
+QCheckBox::indicator:checked { width: 14px; height: 14px; border-width: 4px; }
+QScrollBar::handle { min-height: 38px; }
+#NumpadOverlay QPushButton { font-size: 18px; }
+#NumpadOverlay #cancelKey { font-size: 13px; }
+#NumpadHeader QLabel { font-size: 14px; }
 )");
     }
     sheet.replace(QStringLiteral("@base"), base.name());

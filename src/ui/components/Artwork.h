@@ -7,7 +7,7 @@ class QPainter;
 namespace duality::Art {
 
 enum class Glyph {
-    Devices, Fob, Capture, Remote, Looking, Sessions, Jam, Beacon, Sentry,
+    Devices, UsbStick, RadioBoard, Fob, Capture, Remote, Looking, Sessions, Jam, Beacon, Settings,
     Repeater, Identifier, Debug, About, Power, Back, Clock
 };
 

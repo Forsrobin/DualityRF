@@ -1,7 +1,6 @@
 #include "ui/components/TouchDialogs.h"
 #include "ui/Theme.h"
 
-#include <QCheckBox>
 #include <QDialog>
 #include <QFileSystemModel>
 #include <QGridLayout>
@@ -82,40 +81,6 @@ bool editText(QLineEdit *field, const QString &title)
     if (sheet.exec() != QDialog::Accepted)
         return false;
     field->setText(edit->text());
-    return true;
-}
-
-bool editRxCorrections(QWidget *parent, RxCorrections &settings)
-{
-    Sheet sheet(parent, QObject::tr("RX CORRECTIONS"), QObject::tr("SAVE"));
-    Theme::setRole(sheet.acceptButton, "primary");
-    const auto note = [&](const QString &text) {
-        auto *label = new QLabel(text, &sheet);
-        label->setWordWrap(true);
-        Theme::setRole(label, "muted");
-        sheet.content->addWidget(label);
-    };
-    const auto option = [&](const QString &title, bool enabled, const QString &hint) {
-        auto *box = new QCheckBox(title, &sheet);
-        box->setMinimumHeight(34);
-        box->setChecked(enabled);
-        sheet.content->addWidget(box);
-        note(hint);
-        return box;
-    };
-    auto *dc = option(QObject::tr("Remove DC offset"), settings.removeDc,
-                      QObject::tr("Suppress the spike at the tuner centre."));
-    auto *iq = option(QObject::tr("Balance I/Q"), settings.balanceIq,
-                      QObject::tr("Reduce mirrored signals caused by gain or phase mismatch."));
-    auto *offset = option(QObject::tr("Offset tuning"), settings.offsetTuning,
-                          QObject::tr("Protect signals at the centre by shifting the tuner. "
-                                      "The outer edges of the span roll off."));
-    sheet.content->addSpacing(6);
-    note(QObject::tr("Applies to all receivers and recordings on next start. "
-                     "Switch all three off for uncorrected IQ."));
-    if (sheet.exec() != QDialog::Accepted)
-        return false;
-    settings = {dc->isChecked(), iq->isChecked(), offset->isChecked()};
     return true;
 }
 
